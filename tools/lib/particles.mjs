@@ -1,7 +1,7 @@
 import { Canvas } from "./png.mjs";
 
 // ==========================================
-// 1. 64x64 透過パーティクル用 PNG 8種生成
+// 1. 64x64 透過パーティクル用 PNG 15種生成
 // ==========================================
 export function generateParticleTextures() {
   const out = {};
@@ -146,11 +146,131 @@ export function generateParticleTextures() {
     out["shockwave_ring.png"] = cv.toPngBuffer();
   }
 
+  // 9. stance_break_ring.png: 体勢崩し黄金光輪
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 30, [255, 215, 75, 130]);
+    cv.drawCircleRing(32, 32, 24, 3.5, [255, 200, 50, 230]);
+    cv.drawCircleRing(32, 32, 24, 1.5, [255, 252, 210, 255]);
+    cv.drawCircleRing(32, 32, 16, 2.0, [255, 230, 120, 215]);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      cv.drawLine(
+        32 + Math.cos(a) * 14,
+        32 + Math.sin(a) * 14,
+        32 + Math.cos(a) * 30,
+        32 + Math.sin(a) * 30,
+        [255, 245, 175, 225],
+        2
+      );
+    }
+    cv.fillCircle(32, 32, 4, [255, 255, 240, 255]);
+    out["stance_break_ring.png"] = cv.toPngBuffer();
+  }
+
+  // 10. critical_strike.png: 致命の一撃閃光
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 28, [255, 160, 60, 165]);
+    cv.drawLine(6, 58, 58, 6, [255, 75, 45, 210], 5);
+    cv.drawLine(6, 58, 58, 6, [255, 240, 160, 255], 2);
+    cv.drawLine(10, 10, 54, 54, [255, 195, 80, 215], 3);
+    cv.drawLine(32, 4, 32, 60, [255, 252, 220, 225], 2);
+    cv.drawLine(4, 32, 60, 32, [255, 230, 150, 215], 2);
+    cv.fillCircle(32, 32, 7, [255, 255, 245, 255]);
+    out["critical_strike.png"] = cv.toPngBuffer();
+  }
+
+  // 11. ghostflame_wave.png: 死かき棒の青白霊炎
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 36, 26, [120, 210, 255, 140]);
+    for (let y = 10; y <= 54; y++) {
+      const t = (y - 10) / 44;
+      const halfW = Math.sin(t * Math.PI) * 16 + Math.sin(t * Math.PI * 3) * 3;
+      const sway = Math.sin(t * Math.PI * 2) * 4;
+      for (let x = Math.round(32 + sway - halfW); x <= Math.round(32 + sway + halfW); x++) {
+        const dist = Math.abs(x - (32 + sway)) / Math.max(1, halfW);
+        const col = dist < 0.45 ? [240, 252, 255, 245] : dist < 0.75 ? [140, 215, 255, 210] : [40, 65, 95, 175];
+        cv.setPixel(x, y, col);
+      }
+    }
+    cv.fillCircle(32, 36, 5, [255, 255, 255, 255]);
+    out["ghostflame_wave.png"] = cv.toPngBuffer();
+  }
+
+  // 12. angel_wings_slash.png: 翼の鎌の光翼斬撃
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 28, [255, 240, 165, 130]);
+    // 羽根状の光翼弧（左右対称の羽根筋）
+    for (let i = 0; i < 6; i++) {
+      const off = i * 4;
+      cv.drawLine(32, 46 - off * 0.5, 6 + off, 14 + off * 0.9, [255, 245, 195, 230], 2);
+      cv.drawLine(32, 46 - off * 0.5, 58 - off, 14 + off * 0.9, [255, 245, 195, 230], 2);
+    }
+    cv.drawCircleRing(32, 36, 20, 2.5, [255, 255, 235, 240]);
+    out["angel_wings_slash.png"] = cv.toPngBuffer();
+  }
+
+  // 13. thundercloud_dash.png: 竜王岩剣の赤雷雲
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 28, [70, 22, 26, 175]);
+    cv.fillCircle(24, 34, 13, [48, 28, 34, 210]);
+    cv.fillCircle(38, 30, 14, [58, 30, 36, 210]);
+    cv.fillCircle(32, 24, 12, [68, 34, 40, 205]);
+    const bolts = [
+      [18, 12, 30, 28],
+      [30, 28, 22, 38],
+      [22, 38, 42, 54],
+      [46, 12, 34, 30],
+      [34, 30, 48, 42],
+    ];
+    for (const [x0, y0, x1, y1] of bolts) {
+      cv.drawLine(x0, y0, x1, y1, [255, 45, 40, 190], 4);
+      cv.drawLine(x0, y0, x1, y1, [255, 225, 210, 255], 1.5);
+    }
+    out["thundercloud_dash.png"] = cv.toPngBuffer();
+  }
+
+  // 14. scarlet_aeonia.png: マレニアの朱いエオニア蓮華
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 30, [245, 65, 50, 135]);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const px = 32 + Math.cos(a) * 17;
+      const py = 32 + Math.sin(a) * 17;
+      cv.fillCircle(px, py, 7.5, i % 2 === 0 ? [230, 48, 42, 235] : [248, 95, 62, 225]);
+      cv.drawLine(32, 32, px + Math.cos(a) * 6, py + Math.sin(a) * 6, [255, 195, 120, 220], 1.5);
+    }
+    cv.fillCircle(32, 32, 8, [255, 190, 90, 245]);
+    cv.fillCircle(32, 32, 4, [255, 245, 190, 255]);
+    out["scarlet_aeonia.png"] = cv.toPngBuffer();
+  }
+
+  // 15. earthshaker_wave.png: ゴッドフレイの地割れ衝撃波
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 28, [255, 185, 65, 135]);
+    cv.drawCircleRing(32, 32, 23, 5, [195, 135, 55, 200]);
+    cv.drawCircleRing(32, 32, 23, 2, [255, 230, 145, 250]);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const mx = 32 + Math.cos(a + 0.15) * 16;
+      const my = 32 + Math.sin(a + 0.15) * 16;
+      cv.drawLine(32, 32, mx, my, [255, 215, 110, 225], 2);
+      cv.drawLine(mx, my, 32 + Math.cos(a) * 30, 32 + Math.sin(a) * 30, [255, 245, 185, 235], 1.5);
+    }
+    out["earthshaker_wave.png"] = cv.toPngBuffer();
+  }
+
   return out;
 }
 
 // ==========================================
-// 2. パーティクル定義生成（既存11種 + 新規13種 = 計24種）
+// 2. パーティクル定義生成（既存24種 + 新規7種 = 計31種）
 // ==========================================
 function makeParticle({
   identifier,
@@ -575,6 +695,87 @@ export function buildAllParticles() {
       endColor: [0.55, 0.52, 0.48, 0.0],
       speed: 1.4,
       radius: 0.5,
+    }),
+
+    // === v3.0 新規 7 種（計31種・専用 64x64 透過 PNG 使用） ===
+    "stance_break_ring.particle.json": makeCustomParticle({
+      identifier: "elden:stance_break_ring",
+      texName: "stance_break_ring",
+      onceAmount: 4,
+      lifetime: 0.55,
+      size: [2.6, 2.6],
+      color: [1.0, 0.88, 0.3, 1.0],
+      endColor: [1.0, 0.55, 0.1, 0.0],
+      speed: 0.5,
+      radius: 0.3,
+    }),
+    "critical_strike.particle.json": makeCustomParticle({
+      identifier: "elden:critical_strike",
+      texName: "critical_strike",
+      onceAmount: 5,
+      lifetime: 0.42,
+      size: [2.4, 2.4],
+      color: [1.0, 0.92, 0.52, 1.0],
+      endColor: [0.92, 0.18, 0.12, 0.0],
+      speed: 0.8,
+      radius: 0.25,
+    }),
+    "ghostflame_wave.particle.json": makeCustomParticle({
+      identifier: "elden:ghostflame_wave",
+      texName: "ghostflame_wave",
+      onceAmount: 5,
+      lifetime: 0.65,
+      size: [1.8, 1.8],
+      color: [0.78, 0.95, 1.0, 1.0],
+      endColor: [0.22, 0.42, 0.62, 0.0],
+      speed: 0.9,
+      gravity: [0, 0.8, 0],
+      radius: 0.4,
+    }),
+    "angel_wings_slash.particle.json": makeCustomParticle({
+      identifier: "elden:angel_wings_slash",
+      texName: "angel_wings_slash",
+      onceAmount: 4,
+      lifetime: 0.48,
+      size: [2.1, 2.1],
+      color: [1.0, 0.96, 0.78, 1.0],
+      endColor: [0.95, 0.72, 0.2, 0.0],
+      speed: 0.7,
+      radius: 0.35,
+    }),
+    "thundercloud_dash.particle.json": makeCustomParticle({
+      identifier: "elden:thundercloud_dash",
+      texName: "thundercloud_dash",
+      onceAmount: 5,
+      lifetime: 0.45,
+      size: [2.2, 2.2],
+      color: [1.0, 0.35, 0.25, 1.0],
+      endColor: [0.3, 0.04, 0.05, 0.0],
+      speed: 1.0,
+      radius: 0.45,
+    }),
+    "scarlet_aeonia.particle.json": makeCustomParticle({
+      identifier: "elden:scarlet_aeonia",
+      texName: "scarlet_aeonia",
+      onceAmount: 6,
+      lifetime: 0.9,
+      size: [2.8, 2.8],
+      color: [1.0, 0.38, 0.28, 1.0],
+      endColor: [0.65, 0.08, 0.12, 0.0],
+      speed: 0.9,
+      gravity: [0, 0.3, 0],
+      radius: 0.7,
+    }),
+    "earthshaker_wave.particle.json": makeCustomParticle({
+      identifier: "elden:earthshaker_wave",
+      texName: "earthshaker_wave",
+      onceAmount: 5,
+      lifetime: 0.6,
+      size: [2.7, 2.7],
+      color: [1.0, 0.82, 0.38, 1.0],
+      endColor: [0.55, 0.35, 0.14, 0.0],
+      speed: 1.5,
+      radius: 0.55,
     }),
   };
 }

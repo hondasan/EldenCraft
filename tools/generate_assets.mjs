@@ -34,7 +34,7 @@ export const BP_DATA_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e02";
 export const BP_SCRIPT_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e03";
 export const RP_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e11";
 export const RP_RES_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e12";
-export const PACK_VERSION = [2, 0, 0];
+export const PACK_VERSION = [3, 0, 0];
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -79,7 +79,7 @@ export function generateAllAssets() {
   ensureDir(BUILD_RP);
 
   // ==========================================
-  // 1. Manifests (v2.0.0)
+  // 1. Manifests (v3.0.0)
   // ==========================================
   writeJson(path.join(BUILD_BP, "manifest.json"), {
     format_version: 2,
@@ -134,7 +134,7 @@ export function generateAllAssets() {
   writeBin(path.join(BUILD_RP, "pack_icon.png"), iconPng);
 
   // ==========================================
-  // 2. BP Items (武器16種 + 防具24種 + コアアイテム5種)
+  // 2. BP Items (武器24種 + 防具24種 + コアアイテム5種)
   // ==========================================
   for (const w of WEAPON_LIST) {
     writeJson(path.join(BUILD_BP, "items", `${w.shortId}.json`), {
@@ -167,7 +167,7 @@ export function generateAllAssets() {
 
   const ARMOR_ENCHANT_SLOT = {
     helmet: "armor_head",
-    chestplate: "armor_chest",
+    chestplate: "armor_torso",
     leggings: "armor_legs",
     boots: "armor_feet",
   };
@@ -349,8 +349,14 @@ export function generateAllAssets() {
   });
 
   const altarDefs = [
+    { id: "altar_tree_sentinel", tex: "elden_altar_tree_sentinel", bossId: "elden:tree_sentinel" },
     { id: "altar_margit", tex: "elden_altar_margit", bossId: "elden:margit" },
+    { id: "altar_radahn", tex: "elden_altar_radahn", bossId: "elden:radahn" },
+    { id: "altar_mohg", tex: "elden_altar_mohg", bossId: "elden:mohg" },
+    { id: "altar_godfrey", tex: "elden_altar_godfrey", bossId: "elden:godfrey" },
     { id: "altar_maliketh", tex: "elden_altar_maliketh", bossId: "elden:maliketh" },
+    { id: "altar_placidusax", tex: "elden_altar_placidusax", bossId: "elden:placidusax" },
+    { id: "altar_malenia", tex: "elden_altar_malenia", bossId: "elden:malenia" },
     { id: "altar_elden_beast", tex: "elden_altar_elden_beast", bossId: "elden:elden_beast" },
   ];
 
@@ -385,7 +391,7 @@ export function generateAllAssets() {
   }
 
   // ==========================================
-  // 4. BP Entities (雑魚9種 + ボス3体 + 落とし物) & Spawn Rules
+  // 4. BP Entities (雑魚9種 + ボス9体 + 落とし物) & Spawn Rules
   // ==========================================
   for (const mob of Object.values(ELDEN_MOBS)) {
     const components = {
@@ -438,7 +444,7 @@ export function generateAllAssets() {
       components["minecraft:boss"] = {
         name: mob.nameJa,
         hud_range: 56,
-        should_darken_sky: mob.shortId !== "margit",
+        should_darken_sky: mob.shortId !== "margit" && mob.shortId !== "tree_sentinel",
       };
       components["minecraft:fire_immune"] = {};
       components["minecraft:persistent"] = {};
@@ -643,8 +649,14 @@ export function generateAllAssets() {
     num_mip_levels: 4,
     texture_data: {
       elden_site_of_grace: { textures: "textures/blocks/site_of_grace" },
+      elden_altar_tree_sentinel: { textures: "textures/blocks/altar_tree_sentinel" },
       elden_altar_margit: { textures: "textures/blocks/altar_margit" },
+      elden_altar_radahn: { textures: "textures/blocks/altar_radahn" },
+      elden_altar_mohg: { textures: "textures/blocks/altar_mohg" },
+      elden_altar_godfrey: { textures: "textures/blocks/altar_godfrey" },
       elden_altar_maliketh: { textures: "textures/blocks/altar_maliketh" },
+      elden_altar_placidusax: { textures: "textures/blocks/altar_placidusax" },
+      elden_altar_malenia: { textures: "textures/blocks/altar_malenia" },
       elden_altar_elden_beast: { textures: "textures/blocks/altar_elden_beast" },
     },
   });
@@ -675,7 +687,7 @@ export function generateAllAssets() {
     writeJson(path.join(BUILD_RP, "render_controllers", name), obj);
   }
 
-  // Attachables (3D Weapons: 16種)
+  // Attachables (3D Weapons: 24種)
   for (const w of WEAPON_LIST) {
     writeJson(path.join(BUILD_RP, "attachables", `${w.shortId}.json`), {
       format_version: "1.10.0",
@@ -743,7 +755,7 @@ export function generateAllAssets() {
     });
   }
 
-  // RP Entities (雑魚9種 + ボス3体 + 落とし物)
+  // RP Entities (雑魚9種 + ボス9体 + 落とし物)
   const eggColorMap = {
     banished_knight: { base: "#5e6773", overlay: "#c8b688" },
     omenkiller: { base: "#362621", overlay: "#b85024" },
@@ -754,24 +766,60 @@ export function generateAllAssets() {
     glintstone_sorcerer: { base: "#1d274d", overlay: "#4de8ff" },
     black_knife_assassin: { base: "#1f222b", overlay: "#ff3333" },
     living_jar: { base: "#8c5e3c", overlay: "#b01f26" },
+    tree_sentinel: { base: "#b58b2c", overlay: "#fff0a8" },
     margit: { base: "#5c4f44", overlay: "#f2c44e" },
+    radahn: { base: "#2e262e", overlay: "#d92121" },
+    mohg: { base: "#5e0c14", overlay: "#d9a941" },
+    godfrey: { base: "#d9b354", overlay: "#dceeff" },
     maliketh: { base: "#171419", overlay: "#c91c22" },
+    placidusax: { base: "#594c40", overlay: "#ff4733" },
+    malenia: { base: "#9e1c24", overlay: "#f5d76e" },
     elden_beast: { base: "#101b3d", overlay: "#ffdf70" },
   };
 
   for (const mob of Object.values(ELDEN_MOBS)) {
     const isBeast = mob.shortId === "elden_beast";
+    const isPlacidusax = mob.shortId === "placidusax";
+    const isQuadruped = mob.shortId === "tree_sentinel" || mob.shortId === "radahn";
+    const isWinged = mob.shortId === "mohg" || mob.shortId === "malenia";
     const eggColors = eggColorMap[mob.shortId] ?? { base: "#444444", overlay: "#d4a848" };
     const anims = isBeast
       ? {
           float: "animation.elden_beast.float",
           attack: "animation.elden_mob.attack",
         }
-      : {
-          walk: "animation.elden_mob.walk",
-          attack: "animation.elden_mob.attack",
-          move: "controller.animation.elden_mob.move",
-        };
+      : isPlacidusax
+        ? {
+            walk: "animation.elden_quadruped.walk",
+            idle: "animation.elden_placidusax.idle",
+            move: "controller.animation.elden_quadruped.move",
+          }
+        : isQuadruped
+          ? {
+              walk: "animation.elden_quadruped.walk",
+              attack: "animation.elden_mob.attack",
+              move: "controller.animation.elden_mob.move",
+            }
+          : isWinged
+            ? {
+                walk: "animation.elden_mob.walk",
+                attack: "animation.elden_mob.attack",
+                flap: "animation.elden_winged.flap",
+                move: "controller.animation.elden_mob.move",
+              }
+            : {
+                walk: "animation.elden_mob.walk",
+                attack: "animation.elden_mob.attack",
+                move: "controller.animation.elden_mob.move",
+              };
+
+    const animateList = isBeast
+      ? ["float"]
+      : isPlacidusax
+        ? ["idle", "move"]
+        : isWinged
+          ? ["flap", "move"]
+          : ["move"];
 
     writeJson(path.join(BUILD_RP, "entity", `${mob.shortId}.entity.json`), {
       format_version: "1.10.0",
@@ -783,7 +831,7 @@ export function generateAllAssets() {
           geometry: { default: `geometry.elden_${mob.shortId}` },
           animations: anims,
           scripts: {
-            animate: isBeast ? ["float"] : ["move"],
+            animate: animateList,
           },
           render_controllers: ["controller.render.elden_entity"],
           spawn_egg: {
@@ -810,7 +858,7 @@ export function generateAllAssets() {
     },
   });
 
-  // Particles (24種)
+  // Particles (31種)
   for (const [name, p] of Object.entries(buildAllParticles())) {
     writeJson(path.join(BUILD_RP, "particles", name), p);
   }
@@ -826,30 +874,42 @@ export function generateAllAssets() {
   // 6. Localization (ja_JP & en_US)
   // ==========================================
   const jaLines = [
-    "pack.name=Elden Craft v2.0 - 狭間の地アドオン",
-    "pack.description=全16種の3D武器・防具6シリーズ・9種雑魚＆3大ボス・ルーンガチャ・遺跡探索を追加する統合版アドオン",
+    "pack.name=Elden Craft v3.0 - 狭間の地アドオン",
+    "pack.description=全24種の3D武器・防具6シリーズ・9種雑魚＆9大ボス・致命の一撃・ルーンガチャ・遺跡探索を追加する統合版アドオン",
     "item.elden:flask_crimson.name=§c緋雫の聖杯瓶",
     "item.elden:grace_guidance.name=§e祝福の導き",
     "item.elden:golden_seed.name=§6黄金の種子",
     "item.elden:site_of_grace_item.name=§e祝福の火種（設置用）",
     "item.elden:elden_remembrance.name=§6エルデの追憶",
     "tile.elden:site_of_grace.name=§e祝福",
+    "tile.elden:altar_tree_sentinel.name=§6黄金樹の騎士の召喚台座",
     "tile.elden:altar_margit.name=§6忌み鬼の召喚台座",
+    "tile.elden:altar_radahn.name=§5星砕きの召喚台座",
+    "tile.elden:altar_mohg.name=§c血の君主の召喚台座",
+    "tile.elden:altar_godfrey.name=§e最初の王の召喚台座",
     "tile.elden:altar_maliketh.name=§c黒き剣の召喚台座",
+    "tile.elden:altar_placidusax.name=§6竜王の召喚台座",
+    "tile.elden:altar_malenia.name=§c腐敗の女神の召喚台座",
     "tile.elden:altar_elden_beast.name=§e黄金律の召喚台座",
     "entity.elden:lost_runes.name=§e落としたルーン",
   ];
   const enLines = [
-    "pack.name=Elden Craft v2.0 Addon",
-    "pack.description=Elden Ring inspired combat, 16 3D weapons, 6 armor sets, 9 mobs, 3 bosses, rune gacha, and ruins for Bedrock Edition.",
+    "pack.name=Elden Craft v3.0 Addon",
+    "pack.description=Elden Ring inspired combat, 24 3D weapons, 6 armor sets, 9 mobs, 9 bosses, critical strikes, rune gacha, and ruins for Bedrock Edition.",
     "item.elden:flask_crimson.name=§cFlask of Crimson Tears",
     "item.elden:grace_guidance.name=§eGuidance of Grace",
     "item.elden:golden_seed.name=§6Golden Seed",
     "item.elden:site_of_grace_item.name=§eSite of Grace",
     "item.elden:elden_remembrance.name=§6Elden Remembrance",
     "tile.elden:site_of_grace.name=§eSite of Grace",
+    "tile.elden:altar_tree_sentinel.name=§6Altar of the Tree Sentinel",
     "tile.elden:altar_margit.name=§6Altar of the Fell Omen",
+    "tile.elden:altar_radahn.name=§5Altar of the Starscourge",
+    "tile.elden:altar_mohg.name=§cAltar of the Lord of Blood",
+    "tile.elden:altar_godfrey.name=§eAltar of the First Elden Lord",
     "tile.elden:altar_maliketh.name=§cAltar of the Black Blade",
+    "tile.elden:altar_placidusax.name=§6Altar of the Dragonlord",
+    "tile.elden:altar_malenia.name=§cAltar of the Blade of Miquella",
     "tile.elden:altar_elden_beast.name=§eAltar of the Golden Order",
     "entity.elden:lost_runes.name=§eLost Runes",
   ];

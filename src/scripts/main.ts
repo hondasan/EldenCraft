@@ -1,4 +1,5 @@
-import { system, world } from "@minecraft/server";
+import { EntityEquippableComponent, EquipmentSlot, Player, system, world } from "@minecraft/server";
+import { WEAPONS } from "../definitions/weapons.ts";
 import { applyVitalityHealthBoost } from "./core/stats.ts";
 import { isPlayerInitialized, setPlayerInitialized } from "./core/storage.ts";
 import { giveInitialItemsIfMissing, handleUseFlask, updateFlaskLoreOnPlayer } from "./core/flask.ts";
@@ -8,6 +9,7 @@ import { handleEntityDeathRunes, handlePlayerDeathRunes, tickLostRunesPickup } f
 import { handleGraceInteract, tickGraceParticles } from "./core/grace.ts";
 import { tickHudDisplay } from "./core/hud.ts";
 import { tickArmorSetEffects } from "./core/armor.ts";
+import { applyPoiseDamage, tickStanceBreakEffects, tryExecuteCriticalHit } from "./core/critical.ts";
 import { handleWeaponHitEntity, handleWeaponUse, tickWeaponEffects } from "./weapons/weaponActions.ts";
 import { handleMinionDeathDrop, handleMinionHitPlayer, tickMinionAI } from "./mobs/mobAI.ts";
 import {
@@ -86,19 +88,30 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
   if (!isPlayerInitialized(player)) {
     setPlayerInitialized(player, true);
     giveInitialItemsIfMissing(player, false);
-    player.sendMessage("§6§l[Elden Craft v2.0] §r§e狭間の地へようこそ。");
+    player.sendMessage("§6§l[Elden Craft v3.0] §r§e狭間の地へようこそ。");
     player.sendMessage("§7・§e祝福の導き§7 で遺跡探索、§b祝福メニュー§7 でレベルUP＆§6ルーンガチャ§7 が利用できます。");
-    player.sendMessage("§7・§cスニーク＋ジャンプ§7 で無敵回避、武器の§b使用§7で戦技を発動できます。");
+    player.sendMessage("§7・§cスニーク＋ジャンプ§7 で無敵回避、体勢崩しや背後攻撃で§6致命の一撃§7 が発動します。");
   } else if (initialSpawn) {
     updateFlaskLoreOnPlayer(player);
   }
 });
 
-// エンティティ攻撃イベント（雑魚デバフ / ボス交戦トラッキング）
+// エンティティ攻撃イベント（雑魚デバフ / ボス交戦トラッキング / 素手・バニラ武器致命判定）
 world.afterEvents.entityHitEntity.subscribe((ev) => {
   const { damagingEntity, hitEntity } = ev;
   handleMinionHitPlayer(damagingEntity, hitEntity);
   trackBossCombatant(hitEntity, damagingEntity);
+
+  if (damagingEntity instanceof Player && hitEntity.typeId !== "minecraft:player") {
+    const eq = damagingEntity.getComponent("minecraft:equippable") as EntityEquippableComponent | undefined;
+    const mainHand = eq?.getEquipment(EquipmentSlot.Mainhand);
+    if (!mainHand || !WEAPONS[mainHand.typeId]) {
+      const didCrit = tryExecuteCriticalHit(damagingEntity, hitEntity);
+      if (!didCrit) {
+        applyPoiseDamage(hitEntity, 8, damagingEntity);
+      }
+    }
+  }
 });
 
 // エンティティ死亡イベント（ルーン獲得 / 落とし物 / ドロップ / ボス全員報酬）
@@ -128,6 +141,10 @@ system.runInterval(() => {
   tickBossAI();
   tickWeaponEffects();
 }, 4);
+
+system.runInterval(() => {
+  tickStanceBreakEffects();
+}, 6);
 
 system.runInterval(() => {
   tickStatusEffects();

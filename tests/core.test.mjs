@@ -18,12 +18,17 @@ import {
 import {
   RUIN_CONFIGS,
   SMALL_RUIN_GRID_SIZE,
+  TREASURE_SHRINE_GRID_SIZE,
   RUIN_TRIGGER_DISTANCE,
+  BOSS_PROGRESSION_ORDER,
   SMALL_RUIN_LOOT_POOL,
+  CHURCH_TOWER_LOOT_POOL,
+  HIGH_TIER_LOOT_POOL,
 } from "../src/definitions/structures.ts";
 import {
   getBossRuinLocations,
   getSmallRuinAtCell,
+  getTreasureShrineAtCell,
   getNearbyRuins,
   findGuidanceTarget,
 } from "../src/scripts/world/ruinGrid.ts";
@@ -125,10 +130,10 @@ describe("tools/lib/png.mjs", () => {
   });
 });
 
-describe("src/definitions v2.0 consistency", () => {
-  it("weapons.ts defines all 16 weapons with valid stats and skills", () => {
-    assert.equal(WEAPON_LIST.length, 16);
-    assert.equal(Object.keys(WEAPONS).length, 16);
+describe("src/definitions v3.0 consistency", () => {
+  it("weapons.ts defines all 24 weapons with poiseDamage, critMultiplier, and skills", () => {
+    assert.equal(WEAPON_LIST.length, 24);
+    assert.equal(Object.keys(WEAPONS).length, 24);
 
     const expectedIds = [
       "elden:moonveil",
@@ -147,6 +152,14 @@ describe("src/definitions v2.0 consistency", () => {
       "elden:sword_of_night_and_flame",
       "elden:eleonoras_poleblade",
       "elden:bloodhounds_fang",
+      "elden:golden_halberd",
+      "elden:axe_of_godfrey",
+      "elden:dragon_kings_cragblade",
+      "elden:greatsword",
+      "elden:misericorde",
+      "elden:deaths_poker",
+      "elden:winged_scythe",
+      "elden:ruins_greatsword",
     ];
     for (const id of expectedIds) {
       assert.ok(WEAPONS[id], `Missing weapon ${id}`);
@@ -158,11 +171,15 @@ describe("src/definitions v2.0 consistency", () => {
       assert.ok(!shortIds.has(w.shortId), `Duplicate shortId ${w.shortId}`);
       shortIds.add(w.shortId);
       assert.ok(w.baseDamage > 0);
+      assert.ok(w.poiseDamage > 0, `poiseDamage must be > 0 for ${w.id}`);
       assert.ok(w.skillCooldownSec > 0);
       assert.ok(w.skillDamageMultiplier > 0);
       assert.ok(w.nameJa.length > 0 && w.nameEn.length > 0);
       assert.ok(w.skillNameJa.length > 0);
       assert.ok([1, 2, 3].includes(w.rarityTier), `Invalid rarityTier for ${w.id}`);
+      if (w.critMultiplier !== undefined) {
+        assert.ok(w.critMultiplier >= 1.0, `Invalid critMultiplier for ${w.id}`);
+      }
       if (w.hitStatus) {
         assert.ok(["bleed", "frostbite", "scarlet_rot"].includes(w.hitStatus.type));
         assert.ok(w.hitStatus.amount > 0);
@@ -172,6 +189,8 @@ describe("src/definitions v2.0 consistency", () => {
         assert.ok(w.skillStatus.amount > 0);
       }
     }
+
+    assert.equal(WEAPONS["elden:misericorde"].critMultiplier, 1.6);
 
     const staff = WEAPONS["elden:glintstone_staff"];
     assert.ok(staff.altSkillNameJa);
@@ -233,10 +252,10 @@ describe("src/definitions v2.0 consistency", () => {
     }
   });
 
-  it("mobs.ts defines 9 minions and 3 bosses with valid parameters", () => {
+  it("mobs.ts defines 9 minions and 9 bosses with poiseMax and valid parameters", () => {
     assert.equal(MINION_LIST.length, 9);
-    assert.equal(BOSS_LIST.length, 3);
-    assert.equal(Object.keys(ELDEN_MOBS).length, 12);
+    assert.equal(BOSS_LIST.length, 9);
+    assert.equal(Object.keys(ELDEN_MOBS).length, 18);
 
     const expectedMinions = [
       "elden:banished_knight",
@@ -253,7 +272,17 @@ describe("src/definitions v2.0 consistency", () => {
       assert.ok(ELDEN_MOBS[id] && !ELDEN_MOBS[id].isBoss, `Missing minion ${id}`);
     }
 
-    const expectedBosses = ["elden:margit", "elden:maliketh", "elden:elden_beast"];
+    const expectedBosses = [
+      "elden:tree_sentinel",
+      "elden:margit",
+      "elden:radahn",
+      "elden:mohg",
+      "elden:godfrey",
+      "elden:maliketh",
+      "elden:placidusax",
+      "elden:malenia",
+      "elden:elden_beast",
+    ];
     for (const id of expectedBosses) {
       assert.ok(ELDEN_MOBS[id] && ELDEN_MOBS[id].isBoss, `Missing boss ${id}`);
     }
@@ -261,6 +290,7 @@ describe("src/definitions v2.0 consistency", () => {
     for (const m of Object.values(ELDEN_MOBS)) {
       assert.equal(m.id, `elden:${m.shortId}`);
       assert.ok(m.maxHealth > 0);
+      assert.ok(m.poiseMax > 0, `poiseMax must be > 0 for ${m.id}`);
       assert.ok(m.attackDamage > 0);
       assert.ok(m.runeReward > 0);
       assert.ok(m.statusResistance.bleed > 0);
@@ -283,7 +313,7 @@ describe("src/definitions v2.0 consistency", () => {
       assert.ok(Array.isArray(boss.guaranteedDrops) && boss.guaranteedDrops.length > 0);
       for (const dropId of boss.guaranteedDrops) {
         assert.ok(
-          dropId === "elden:golden_seed" || dropId in WEAPONS,
+          dropId === "elden:golden_seed" || dropId in WEAPONS || dropId in ARMOR_ITEMS,
           `Unexpected boss guaranteed drop: ${dropId}`
         );
       }
@@ -296,32 +326,65 @@ describe("src/definitions v2.0 consistency", () => {
     }
   });
 
-  it("structures.ts defines 4 ruins and valid loot pool aligned with mobs, weapons & armors", () => {
+  it("structures.ts defines 14 structures, 9-boss progression, and 3 valid loot pools", () => {
     const kinds = Object.keys(RUIN_CONFIGS);
-    assert.deepEqual(kinds.sort(), ["erdtree_sanctuary", "farum_azula", "small_ruin", "stormveil_gate"]);
-    assert.equal(SMALL_RUIN_GRID_SIZE, 280);
+    assert.equal(kinds.length, 14);
+    assert.deepEqual(
+      kinds.sort(),
+      [
+        "dragon_storm",
+        "erdtree_church",
+        "erdtree_sanctuary",
+        "evergaol",
+        "farum_azula",
+        "haligtree_roots",
+        "leyndell_throne",
+        "mohgwyn_palace",
+        "radahn_dunes",
+        "small_ruin",
+        "sorcerer_tower",
+        "stormveil_gate",
+        "treasure_shrine",
+        "tree_sentinel_road",
+      ]
+    );
+    assert.equal(SMALL_RUIN_GRID_SIZE, 260);
+    assert.equal(TREASURE_SHRINE_GRID_SIZE, 160);
     assert.equal(RUIN_TRIGGER_DISTANCE, 80);
+    assert.equal(BOSS_PROGRESSION_ORDER.length, 9);
 
-    for (const boss of BOSS_LIST) {
-      const cfg = RUIN_CONFIGS[boss.ruinId];
-      assert.equal(cfg.bossId, boss.id);
-      assert.equal(cfg.altarBlockId, boss.altarBlockId);
+    for (const kind of BOSS_PROGRESSION_ORDER) {
+      const cfg = RUIN_CONFIGS[kind];
+      assert.ok(cfg, `Missing RUIN_CONFIGS entry for ${kind}`);
+      assert.ok(cfg.bossId && cfg.bossId in ELDEN_MOBS);
+      assert.equal(ELDEN_MOBS[cfg.bossId].ruinId, kind);
+      assert.equal(cfg.altarBlockId, ELDEN_MOBS[cfg.bossId].altarBlockId);
       assert.ok(typeof cfg.minSpawnDistance === "number" && typeof cfg.maxSpawnDistance === "number");
       assert.ok(cfg.minSpawnDistance < cfg.maxSpawnDistance);
     }
 
-    assert.ok(SMALL_RUIN_LOOT_POOL.length > 0);
-    for (const entry of SMALL_RUIN_LOOT_POOL) {
-      assert.ok(entry.weight > 0);
-      assert.ok(entry.minCount >= 1 && entry.minCount <= entry.maxCount);
-      if (entry.itemId.startsWith("elden:")) {
-        assert.ok(
-          entry.itemId in WEAPONS ||
-            entry.itemId in ARMOR_ITEMS ||
-            entry.itemId === "elden:golden_seed" ||
-            entry.itemId === "elden:site_of_grace_item",
-          `Unknown elden loot item: ${entry.itemId}`
-        );
+    for (const boss of BOSS_LIST) {
+      assert.ok(BOSS_PROGRESSION_ORDER.includes(boss.ruinId), `Boss ruin ${boss.ruinId} missing from BOSS_PROGRESSION_ORDER`);
+    }
+
+    for (const [poolName, pool] of [
+      ["SMALL_RUIN_LOOT_POOL", SMALL_RUIN_LOOT_POOL],
+      ["CHURCH_TOWER_LOOT_POOL", CHURCH_TOWER_LOOT_POOL],
+      ["HIGH_TIER_LOOT_POOL", HIGH_TIER_LOOT_POOL],
+    ]) {
+      assert.ok(pool.length > 0, `${poolName} must not be empty`);
+      for (const entry of pool) {
+        assert.ok(entry.weight > 0, `${poolName} entry ${entry.itemId} weight must be > 0`);
+        assert.ok(entry.minCount >= 1 && entry.minCount <= entry.maxCount);
+        if (entry.itemId.startsWith("elden:")) {
+          assert.ok(
+            entry.itemId in WEAPONS ||
+              entry.itemId in ARMOR_ITEMS ||
+              entry.itemId === "elden:golden_seed" ||
+              entry.itemId === "elden:site_of_grace_item",
+            `Unknown elden loot item in ${poolName}: ${entry.itemId}`
+          );
+        }
       }
     }
   });
@@ -405,6 +468,14 @@ describe("src/definitions/gacha.ts", () => {
 });
 
 describe("src/scripts/world/ruinGrid.ts", () => {
+  const EXPLORE_KINDS = new Set([
+    "small_ruin",
+    "erdtree_church",
+    "sorcerer_tower",
+    "evergaol",
+    "treasure_shrine",
+  ]);
+
   it("is deterministic for identical seeds and varies for different seeds", () => {
     const bossesA1 = getBossRuinLocations(123456);
     const bossesA2 = getBossRuinLocations(123456);
@@ -424,22 +495,34 @@ describe("src/scripts/world/ruinGrid.ts", () => {
     assert.deepEqual(smallA1, smallA2);
     assert.notEqual(smallA1.key, smallOtherCell.key);
     assert.ok(smallA1.x !== smallB.x || smallA1.z !== smallB.z);
-    assert.equal(smallA1.kind, "small_ruin");
+    assert.ok(
+      ["small_ruin", "erdtree_church", "sorcerer_tower", "evergaol"].includes(smallA1.kind),
+      `Unexpected exploration ruin kind: ${smallA1.kind}`
+    );
+
+    const shrineA1 = getTreasureShrineAtCell(123456, -2, 4);
+    const shrineA2 = getTreasureShrineAtCell(123456, -2, 4);
+    const shrineB = getTreasureShrineAtCell(987654, -2, 4);
+    assert.deepEqual(shrineA1, shrineA2);
+    assert.equal(shrineA1.kind, "treasure_shrine");
+    assert.ok(shrineA1.x >= -2 * TREASURE_SHRINE_GRID_SIZE && shrineA1.x < -1 * TREASURE_SHRINE_GRID_SIZE);
+    assert.ok(shrineA1.z >= 4 * TREASURE_SHRINE_GRID_SIZE && shrineA1.z < 5 * TREASURE_SHRINE_GRID_SIZE);
+    assert.ok(shrineA1.x !== shrineB.x || shrineA1.z !== shrineB.z);
   });
 
-  it("places all 3 boss ruins within specified distance bands from origin", () => {
-    const expectedBands = {
-      stormveil_gate: [380, 520],
-      farum_azula: [950, 1250],
-      erdtree_sanctuary: [1650, 2050],
-    };
-
+  it("places all 9 boss ruins within specified distance bands from origin", () => {
     for (const seed of [1001, 424242, 1999999999]) {
       const bosses = getBossRuinLocations(seed);
-      assert.equal(bosses.length, 3);
+      assert.equal(bosses.length, 9);
+      assert.deepEqual(
+        bosses.map((b) => b.kind),
+        BOSS_PROGRESSION_ORDER
+      );
       for (const b of bosses) {
-        const [minD, maxD] = expectedBands[b.kind];
-        assert.ok(minD !== undefined, `Unexpected boss ruin kind: ${b.kind}`);
+        const cfg = RUIN_CONFIGS[b.kind];
+        const minD = cfg.minSpawnDistance;
+        const maxD = cfg.maxSpawnDistance;
+        assert.ok(typeof minD === "number" && typeof maxD === "number", `Missing distance band for ${b.kind}`);
         const dist = Math.hypot(b.x, b.z);
         assert.ok(
           dist >= minD && dist <= maxD,
@@ -449,7 +532,7 @@ describe("src/scripts/world/ruinGrid.ts", () => {
     }
   });
 
-  it("getNearbyRuins finds boss ruins and nearby small ruins within radius", () => {
+  it("getNearbyRuins finds boss ruins, exploration ruins, and 160m treasure shrines within radius", () => {
     const seed = 77777;
     const bosses = getBossRuinLocations(seed);
     const margit = bosses.find((b) => b.kind === "stormveil_gate");
@@ -459,39 +542,40 @@ describe("src/scripts/world/ruinGrid.ts", () => {
     assert.ok(nearMargit.some((r) => r.key === margit.key));
 
     const nearOrigin = getNearbyRuins(seed, 0, 0, 350);
-    assert.ok(nearOrigin.some((r) => r.kind === "small_ruin"));
+    assert.ok(nearOrigin.some((r) => r.kind === "treasure_shrine"), "Expected 160m treasure_shrine near origin");
+    assert.ok(
+      nearOrigin.some((r) =>
+        ["small_ruin", "erdtree_church", "sorcerer_tower", "evergaol"].includes(r.kind)
+      ),
+      "Expected 260m exploration ruin near origin"
+    );
     for (const r of nearOrigin) {
       assert.ok(Math.hypot(r.x, r.z) <= 350 + 1e-6);
     }
   });
 
-  it("findGuidanceTarget routes progression across bosses and small ruins", () => {
+  it("findGuidanceTarget routes progression across all 9 bosses and exploration structures", () => {
     const seed = 555123;
-    const t0 = findGuidanceTarget(seed, 0, 0, [], [], "boss");
-    assert.equal(t0.kind, "stormveil_gate");
-
-    const t1 = findGuidanceTarget(seed, 0, 0, ["margit"], [], "boss");
-    assert.equal(t1.kind, "farum_azula");
-
-    const t2 = findGuidanceTarget(seed, 0, 0, ["margit", "maliketh"], [], "boss");
-    assert.equal(t2.kind, "erdtree_sanctuary");
-
-    // 全ボス撃破後は最寄りの小遺跡へ案内
-    const tAllDefeated = findGuidanceTarget(
-      seed,
-      0,
-      0,
-      ["margit", "maliketh", "elden_beast"],
-      [],
-      "boss"
+    const bossIdsInOrder = BOSS_PROGRESSION_ORDER.map((kind) =>
+      RUIN_CONFIGS[kind].bossId.replace(/^elden:/, "")
     );
-    assert.equal(tAllDefeated.kind, "small_ruin");
 
-    // small モードでは生成済み遺跡をスキップして別の未生成小遺跡を選択
+    const defeated = [];
+    for (let i = 0; i < BOSS_PROGRESSION_ORDER.length; i++) {
+      const target = findGuidanceTarget(seed, 0, 0, defeated, [], "boss");
+      assert.equal(target.kind, BOSS_PROGRESSION_ORDER[i]);
+      defeated.push(bossIdsInOrder[i]);
+    }
+
+    // 全9ボス撃破後は最寄りの探索構造物または宝箱祭壇へ案内
+    const tAllDefeated = findGuidanceTarget(seed, 0, 0, defeated, [], "boss");
+    assert.ok(EXPLORE_KINDS.has(tAllDefeated.kind), `Unexpected fallback kind: ${tAllDefeated.kind}`);
+
+    // small モードでは生成済み構造物をスキップして別の未生成探索構造物を選択
     const s1 = findGuidanceTarget(seed, 0, 0, [], [], "small");
-    assert.equal(s1.kind, "small_ruin");
+    assert.ok(EXPLORE_KINDS.has(s1.kind));
     const s2 = findGuidanceTarget(seed, 0, 0, [], [s1.key], "small");
-    assert.equal(s2.kind, "small_ruin");
+    assert.ok(EXPLORE_KINDS.has(s2.kind));
     assert.notEqual(s2.key, s1.key);
   });
 });

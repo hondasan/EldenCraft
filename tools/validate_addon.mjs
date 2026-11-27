@@ -110,43 +110,45 @@ function extractTexturePaths(entry) {
 function validatePngFile(filePath) {
   if (!fs.existsSync(filePath)) {
     fail(`Missing PNG file: ${rel(filePath)}`);
-    return false;
+    return null;
   }
   const buf = fs.readFileSync(filePath);
   const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) {
     fail(`PNG signature invalid: ${rel(filePath)}`);
-    return false;
+    return null;
   }
 
   let offset = 8;
   let chunkIndex = 0;
   let sawIhdr = false;
   let sawIend = false;
+  let width = 0;
+  let height = 0;
 
   while (offset < buf.length) {
     if (offset + 12 > buf.length) {
       fail(`PNG truncated chunk header at offset ${offset}: ${rel(filePath)}`);
-      return false;
+      return null;
     }
     const len = buf.readUInt32BE(offset);
     const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
     const nextOffset = offset + 12 + len;
     if (nextOffset > buf.length) {
       fail(`PNG chunk '${type}' length (${len}) exceeds EOF: ${rel(filePath)}`);
-      return false;
+      return null;
     }
 
     if (chunkIndex === 0) {
       if (type !== "IHDR" || len !== 13) {
         fail(`PNG first chunk must be 13-byte IHDR (got ${type}, len=${len}): ${rel(filePath)}`);
-        return false;
+        return null;
       }
-      const width = buf.readUInt32BE(offset + 8);
-      const height = buf.readUInt32BE(offset + 12);
+      width = buf.readUInt32BE(offset + 8);
+      height = buf.readUInt32BE(offset + 12);
       if (width === 0 || height === 0) {
         fail(`PNG invalid dimensions ${width}x${height}: ${rel(filePath)}`);
-        return false;
+        return null;
       }
       sawIhdr = true;
     }
@@ -154,12 +156,12 @@ function validatePngFile(filePath) {
     if (type === "IEND") {
       if (len !== 0) {
         fail(`PNG IEND chunk must have length 0 (got ${len}): ${rel(filePath)}`);
-        return false;
+        return null;
       }
       sawIend = true;
       if (nextOffset !== buf.length) {
         fail(`PNG contains trailing bytes after IEND: ${rel(filePath)}`);
-        return false;
+        return null;
       }
     }
 
@@ -169,10 +171,10 @@ function validatePngFile(filePath) {
 
   if (!sawIhdr || !sawIend) {
     fail(`PNG missing IHDR or IEND chunk (IHDR=${sawIhdr}, IEND=${sawIend}): ${rel(filePath)}`);
-    return false;
+    return null;
   }
   pass();
-  return true;
+  return { width, height };
 }
 
 function parseLangFile(filePath) {
@@ -252,7 +254,7 @@ for (const file of [...bpJsonFiles, ...rpJsonFiles]) {
 }
 
 // ==================================================
-// 3. BP / RP manifest.json 検証 (v2.0.0)
+// 3. BP / RP manifest.json 検証 (v3.0.0)
 // ==================================================
 const bpManifestPath = path.join(BUILD_BP, "manifest.json");
 const rpManifestPath = path.join(BUILD_RP, "manifest.json");
@@ -267,14 +269,14 @@ if (!rpManifest) {
 }
 
 if (bpManifest && rpManifest) {
-  const EXPECTED_VERSION = [2, 0, 0];
+  const EXPECTED_VERSION = [3, 0, 0];
   if (!isExactTuple(bpManifest.header?.version, EXPECTED_VERSION)) {
-    fail(`BP manifest header.version must be [2,0,0], got ${JSON.stringify(bpManifest.header?.version)}`);
+    fail(`BP manifest header.version must be [3,0,0], got ${JSON.stringify(bpManifest.header?.version)}`);
   } else {
     pass();
   }
   if (!isExactTuple(rpManifest.header?.version, EXPECTED_VERSION)) {
-    fail(`RP manifest header.version must be [2,0,0], got ${JSON.stringify(rpManifest.header?.version)}`);
+    fail(`RP manifest header.version must be [3,0,0], got ${JSON.stringify(rpManifest.header?.version)}`);
   } else {
     pass();
   }
@@ -436,6 +438,32 @@ const bpBlockIds = new Set();
 const bpEntityIds = new Set();
 const usedCustomComponents = new Set();
 
+const VALID_ENCHANTABLE_SLOTS = new Set([
+  "all",
+  "armor_feet",
+  "armor_head",
+  "armor_legs",
+  "armor_torso",
+  "axe",
+  "bow",
+  "carrot_on_stick",
+  "cosmetic_head",
+  "crossbow",
+  "elytra",
+  "fishing_rod",
+  "flintsteel",
+  "hoe",
+  "pickaxe",
+  "shears",
+  "shield",
+  "shovel",
+  "spear",
+  "sword",
+  "trident",
+]);
+
+const bpItemFilesMap = new Map();
+
 for (const file of bpItemFiles) {
   const data = jsonCache.get(file);
   const item = data?.["minecraft:item"];
@@ -448,11 +476,24 @@ for (const file of bpItemFiles) {
     fail(`Missing description.identifier in ${rel(file)}`);
   } else {
     bpItemIds.add(id);
+    bpItemFilesMap.set(id, { file, item });
   }
 
   const comps = item.components ?? {};
   for (const key of Object.keys(comps)) {
     if (key.startsWith("elden:")) usedCustomComponents.add(key);
+  }
+
+  const enchantable = comps["minecraft:enchantable"];
+  if (enchantable !== undefined) {
+    const slot = enchantable?.slot;
+    if (slot === "armor_chest") {
+      fail(`Invalid minecraft:enchantable.slot 'armor_chest' in ${rel(file)}; must use 'armor_torso'`);
+    } else if (typeof slot !== "string" || !VALID_ENCHANTABLE_SLOTS.has(slot)) {
+      fail(`Invalid minecraft:enchantable.slot '${slot}' in ${rel(file)}`);
+    } else {
+      pass();
+    }
   }
 
   const iconComp = comps["minecraft:icon"];
@@ -684,13 +725,27 @@ for (const file of rpEntityFiles) {
 }
 
 // ==================================================
-// 6.5 v2.0 コンテンツ網羅チェック (16武器 / 24防具 / 9雑魚 / 3ボス)
+// 6.5 v3.0 コンテンツ網羅チェック (24武器 / 24防具 / 9雑魚 / 9ボス / 9台座 / 64x64アイコン)
 // ==================================================
-if (WEAPON_LIST.length !== 16) fail(`Expected 16 weapons in WEAPON_LIST, got ${WEAPON_LIST.length}`);
+if (WEAPON_LIST.length !== 24) fail(`Expected 24 weapons in WEAPON_LIST, got ${WEAPON_LIST.length}`);
+else pass();
 if (ARMOR_SET_LIST.length !== 6) fail(`Expected 6 armor sets in ARMOR_SET_LIST, got ${ARMOR_SET_LIST.length}`);
+else pass();
 if (ARMOR_ITEM_LIST.length !== 24) fail(`Expected 24 armor pieces in ARMOR_ITEM_LIST, got ${ARMOR_ITEM_LIST.length}`);
+else pass();
 if (MINION_LIST.length !== 9) fail(`Expected 9 minions in MINION_LIST, got ${MINION_LIST.length}`);
-if (BOSS_LIST.length !== 3) fail(`Expected 3 bosses in BOSS_LIST, got ${BOSS_LIST.length}`);
+else pass();
+if (BOSS_LIST.length !== 9) fail(`Expected 9 bosses in BOSS_LIST, got ${BOSS_LIST.length}`);
+else pass();
+
+function validateIcon64(iconPngPath, label) {
+  const info = validatePngFile(iconPngPath);
+  if (info && (info.width !== 64 || info.height !== 64)) {
+    fail(`Icon PNG for ${label} must be 64x64, got ${info.width}x${info.height}: ${rel(iconPngPath)}`);
+  } else if (info) {
+    pass();
+  }
+}
 
 for (const w of WEAPON_LIST) {
   if (!bpItemIds.has(w.id)) fail(`Missing BP item definition for weapon '${w.id}'`);
@@ -710,6 +765,7 @@ for (const w of WEAPON_LIST) {
       pass();
     }
   }
+  validateIcon64(iconPng, `weapon '${w.id}'`);
 }
 
 for (const set of ARMOR_SET_LIST) {
@@ -726,9 +782,29 @@ for (const set of ARMOR_SET_LIST) {
   }
 }
 
+const EXPECTED_ARMOR_ENCHANT_SLOT = {
+  helmet: "armor_head",
+  chestplate: "armor_torso",
+  leggings: "armor_legs",
+  boots: "armor_feet",
+};
+
 for (const armor of ARMOR_ITEM_LIST) {
   if (!bpItemIds.has(armor.id)) fail(`Missing BP item definition for armor '${armor.id}'`);
   else pass();
+
+  const entry = bpItemFilesMap.get(armor.id);
+  if (entry) {
+    const actualSlot = entry.item?.components?.["minecraft:enchantable"]?.slot;
+    const expectedSlot = EXPECTED_ARMOR_ENCHANT_SLOT[armor.slotKind];
+    if (actualSlot !== expectedSlot) {
+      fail(
+        `Armor '${armor.id}' (${rel(entry.file)}) enchantable.slot must be '${expectedSlot}', got '${actualSlot}'`
+      );
+    } else {
+      pass();
+    }
+  }
 
   if (!rpAttachableIds.has(armor.id)) fail(`Missing RP attachable for armor '${armor.id}'`);
   else pass();
@@ -736,6 +812,37 @@ for (const armor of ARMOR_ITEM_LIST) {
   const iconPng = path.join(BUILD_RP, "textures", "items", `${armor.shortId}.png`);
   if (!fs.existsSync(iconPng)) {
     fail(`Missing armor icon texture: ${rel(iconPng)}`);
+  } else {
+    pass();
+    validateIcon64(iconPng, `armor '${armor.id}'`);
+  }
+}
+
+for (const coreShortId of [
+  "flask_crimson",
+  "grace_guidance",
+  "golden_seed",
+  "site_of_grace_item",
+  "elden_remembrance",
+]) {
+  const coreId = `elden:${coreShortId}`;
+  if (!bpItemIds.has(coreId)) fail(`Missing BP item definition for core item '${coreId}'`);
+  else pass();
+  const iconPng = path.join(BUILD_RP, "textures", "items", `${coreShortId}.png`);
+  validateIcon64(iconPng, `core item '${coreId}'`);
+}
+
+if (!bpBlockIds.has("elden:site_of_grace")) {
+  fail("Missing BP block definition for 'elden:site_of_grace'");
+} else {
+  pass();
+}
+
+for (const boss of BOSS_LIST) {
+  if (!boss.altarBlockId) {
+    fail(`Boss '${boss.id}' missing altarBlockId`);
+  } else if (!bpBlockIds.has(boss.altarBlockId)) {
+    fail(`Missing BP altar block '${boss.altarBlockId}' for boss '${boss.id}'`);
   } else {
     pass();
   }
@@ -760,7 +867,7 @@ for (const mob of [...MINION_LIST, ...BOSS_LIST]) {
 }
 
 // ==================================================
-// 6.6 武器手持ちズレ修正の回帰防止チェック
+// 6.6 武器手持ちズレ修正の回帰防止チェック (正の +24 必須)
 // ==================================================
 const weaponAnimPath = path.join(BUILD_RP, "animations", "elden_weapons.animation.json");
 const weaponAnimJson = jsonCache.get(weaponAnimPath);
@@ -787,11 +894,11 @@ if (!weaponAnimJson?.animations) {
       !Array.isArray(pos) ||
       pos.length !== 3 ||
       Number(pos[0]) !== 0 ||
-      Number(pos[1]) !== -24 ||
+      Number(pos[1]) !== 24 ||
       Number(pos[2]) !== 0
     ) {
       fail(
-        `Weapon animation '${animKey}' bones.rightItem.position must be [0, -24, 0], got ${JSON.stringify(pos)}`
+        `Weapon animation '${animKey}' bones.rightItem.position must be [0, 24, 0] (positive +24), got ${JSON.stringify(pos)}`
       );
     } else {
       pass();
@@ -819,15 +926,17 @@ for (const w of WEAPON_LIST) {
 }
 
 // ==================================================
-// 6.7 カスタムパーティクル検証 (24種以上・専用PNG実在確認)
+// 6.7 カスタムパーティクル検証 (31種以上・専用PNG実在確認)
 // ==================================================
 const particleFiles = walkFiles(path.join(BUILD_RP, "particles"), (n) => n.endsWith(".particle.json"));
-if (particleFiles.length < 24) {
-  fail(`Expected at least 24 particle definitions in build/RP/particles, found ${particleFiles.length}`);
+if (particleFiles.length < 31) {
+  fail(`Expected at least 31 particle definitions in build/RP/particles, found ${particleFiles.length}`);
 } else {
   pass();
 }
 
+const particleIds = new Set();
+const particleCustomTextures = new Map();
 for (const pFile of particleFiles) {
   const data = jsonCache.get(pFile);
   const desc = data?.particle_effect?.description;
@@ -837,6 +946,7 @@ for (const pFile of particleFiles) {
     fail(`Particle missing identifier in ${rel(pFile)}`);
     continue;
   }
+  particleIds.add(id);
   if (!tex || typeof tex !== "string") {
     fail(`Particle '${id}' (${rel(pFile)}) missing basic_render_parameters.texture`);
     continue;
@@ -853,7 +963,27 @@ for (const pFile of particleFiles) {
   if (!resolved || !resolved.endsWith(".png")) {
     fail(`Custom particle '${id}' texture missing PNG: RP/${tex}.png`);
   } else {
+    particleCustomTextures.set(id, resolved);
     validatePngFile(resolved);
+  }
+}
+
+const REQUIRED_V3_CUSTOM_PARTICLES = [
+  "elden:stance_break_ring",
+  "elden:critical_strike",
+  "elden:ghostflame_wave",
+  "elden:angel_wings_slash",
+  "elden:thundercloud_dash",
+  "elden:scarlet_aeonia",
+  "elden:earthshaker_wave",
+];
+for (const pId of REQUIRED_V3_CUSTOM_PARTICLES) {
+  if (!particleIds.has(pId)) {
+    fail(`Missing v3.0 particle definition: ${pId}`);
+  } else if (!particleCustomTextures.has(pId)) {
+    fail(`v3.0 particle '${pId}' must use a dedicated custom PNG under textures/particle/`);
+  } else {
+    pass();
   }
 }
 
@@ -1039,6 +1169,7 @@ if (fs.existsSync(DIST_MCADDON)) {
         "BP/manifest.json",
         "RP/manifest.json",
         "BP/scripts/main.js",
+        "RP/animations/elden_weapons.animation.json",
         "RP/ui/_ui_defs.json",
         "RP/ui/progress_screen.json",
         "RP/textures/ui/eldencraft_logo.png",
