@@ -1,0 +1,19 @@
+{
+  "name": "elden-craft-addon",
+  "version": "1.0.0",
+  "description": "Elden Ring inspired addon for Minecraft Bedrock Edition (iPad host compatible)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node tools/build_addon.mjs",
+    "validate": "node tools/validate_addon.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@minecraft/server": "2.0.0",
+    "@minecraft/server-ui": "2.0.0",
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}
