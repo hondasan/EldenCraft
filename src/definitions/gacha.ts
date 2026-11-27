@@ -60,6 +60,34 @@ const STAR4_POOL: GachaReward[] = [
     count: 2,
     labelJa: "★4 黄金の種子 x2",
   },
+  {
+    rarity: 4,
+    kind: "item",
+    itemId: "elden:talisman_dagger",
+    count: 1,
+    labelJa: "★4 タリスマン: 短剣のタリスマン",
+  },
+  {
+    rarity: 4,
+    kind: "item",
+    itemId: "elden:talisman_gold_scarab",
+    count: 1,
+    labelJa: "★4 タリスマン: 金のスカラベ",
+  },
+  {
+    rarity: 4,
+    kind: "item",
+    itemId: "elden:talisman_godfrey_icon",
+    count: 1,
+    labelJa: "★4 タリスマン: ゴッドフレイの肖像",
+  },
+  {
+    rarity: 4,
+    kind: "item",
+    itemId: "elden:hero_rune",
+    count: 1,
+    labelJa: "★4 英雄のルーン (+5,000ルーン)",
+  },
 ];
 
 const STAR3_POOL: GachaReward[] = [
@@ -69,6 +97,20 @@ const STAR3_POOL: GachaReward[] = [
     itemId: "elden:golden_seed",
     count: 1,
     labelJa: "★3 黄金の種子 x1",
+  },
+  {
+    rarity: 3,
+    kind: "item",
+    itemId: "elden:smithing_stone",
+    count: 3,
+    labelJa: "★3 鍛石 x3",
+  },
+  {
+    rarity: 3,
+    kind: "item",
+    itemId: "elden:golden_rune_5",
+    count: 1,
+    labelJa: "★3 黄金のルーン【5】 (+1,800ルーン)",
   },
   {
     rarity: 3,

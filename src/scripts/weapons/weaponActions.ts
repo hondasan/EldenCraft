@@ -18,16 +18,31 @@ import {
 } from "../core/stats.ts";
 import { applyStatusBuildup, getDamageTakenMultiplier } from "../core/statusEffects.ts";
 import { getPlayerStats } from "../core/storage.ts";
+import {
+  EquippedTalismanBonus,
+  getEquippedTalismanBonus,
+  notifyTalismanHitCombo,
+} from "../core/talismans.ts";
+import { getWeaponUpgradeLevel } from "../core/upgrade.ts";
 
 const TICKS_PER_SEC = 20;
 const ALT_STAFF_COOLDOWN_KEY = "elden:glintstone_staff:alt";
 const ALT_NIGHT_FLAME_COOLDOWN_KEY = "elden:sword_of_night_and_flame:alt";
+const ALT_CARIAN_COOLDOWN_KEY = "elden:carian_regal_scepter:alt";
 
 const weaponCooldownUntil = new Map<string, number>();
 
 interface CometAzurBeamState {
   playerId: string;
   endTick: number;
+}
+
+interface CarianSpinState {
+  playerId: string;
+  endTick: number;
+  lastHitTick: number;
+  pulseDamage: number;
+  angleStep: number;
 }
 
 interface RotFogZoneState {
@@ -37,6 +52,7 @@ interface RotFogZoneState {
   endTick: number;
   lastDamageTick: number;
   armorBonus: EquippedArmorBonus;
+  talismanBonus: EquippedTalismanBonus;
 }
 
 interface GlintstoneBoltState {
@@ -46,12 +62,25 @@ interface GlintstoneBoltState {
   dir: Vector3;
   remainingSteps: number;
   damage: number;
+  isFullMoon?: boolean;
 }
+
+type LeapSkillKind =
+  | "executioners_greataxe"
+  | "giant_crusher"
+  | "marikas_hammer"
+  | "royal_greatsword"
+  | "vykes_war_spear";
 
 interface GreataxeLeapState {
   playerId: string;
   startTick: number;
   damage: number;
+  kind: LeapSkillKind;
+  horiz: { x: number; z: number };
+  weapon?: WeaponDefinition;
+  armorBonus?: EquippedArmorBonus;
+  talismanBonus?: EquippedTalismanBonus;
 }
 
 interface GoldenWaveState {
@@ -74,9 +103,11 @@ interface DestinedDeathSphereState {
   damage: number;
   status?: WeaponDefinition["skillStatus"];
   armorBonus: EquippedArmorBonus;
+  talismanBonus: EquippedTalismanBonus;
 }
 
 const activeCometBeams: CometAzurBeamState[] = [];
+const activeCarianSpins: CarianSpinState[] = [];
 const activeRotZones: RotFogZoneState[] = [];
 const activeGlintstoneBolts: GlintstoneBoltState[] = [];
 const activeGreataxeLeaps: GreataxeLeapState[] = [];
@@ -158,12 +189,14 @@ function applyWeaponStatusWithArmor(
   attacker: Player,
   target: Entity,
   status: NonNullable<WeaponDefinition["skillStatus"]>,
-  armorBonus?: EquippedArmorBonus
+  armorBonus?: EquippedArmorBonus,
+  talismanBonus?: EquippedTalismanBonus
 ): void {
   const armor = armorBonus ?? getEquippedArmorBonus(attacker);
+  const talisman = talismanBonus ?? getEquippedTalismanBonus(attacker);
   const rawStats = getPlayerStats(attacker);
   const baseMult = getStatusBonusMultiplier(rawStats);
-  const fullMult = getStatusBonusMultiplier(rawStats, armor, status.type);
+  const fullMult = getStatusBonusMultiplier(rawStats, armor, status.type, talisman);
   const ratio = baseMult > 0 ? fullMult / baseMult : 1.0;
   applyStatusBuildup(target, status.type, status.amount * ratio, attacker);
 }
@@ -175,7 +208,8 @@ function applySkillHit(
   cause: EntityDamageCause,
   status?: WeaponDefinition["skillStatus"],
   armorBonus?: EquippedArmorBonus,
-  poiseDamage?: number
+  poiseDamage?: number,
+  talismanBonus?: EquippedTalismanBonus
 ): boolean {
   if (!isValidCombatTarget(target, attacker)) return false;
   const dmg = Math.max(1, Math.round(baseDamage * getDamageTakenMultiplier(target)));
@@ -185,7 +219,7 @@ function applySkillHit(
       damagingEntity: attacker,
     });
     if (status) {
-      applyWeaponStatusWithArmor(attacker, target, status, armorBonus);
+      applyWeaponStatusWithArmor(attacker, target, status, armorBonus, talismanBonus);
     }
     if (poiseDamage && poiseDamage > 0) {
       applyPoiseDamage(target, poiseDamage, attacker);
@@ -299,10 +333,14 @@ export function handleWeaponHitEntity(attacker: Entity, target: Entity, itemStac
 
   const stats = getPlayerStats(attacker);
   const armorBonus = getEquippedArmorBonus(attacker);
-  const bonusDamage = calculateWeaponBonusDamage(stats, weapon, armorBonus);
+  const talismanBonus = getEquippedTalismanBonus(attacker);
+  const comboMult = notifyTalismanHitCombo(attacker);
+  const upgradeLv = getWeaponUpgradeLevel(held);
+  void upgradeLv;
+  const bonusDamage = calculateWeaponBonusDamage(stats, weapon, armorBonus, held, talismanBonus);
   const takenMult = getDamageTakenMultiplier(target);
-  // バニラ近接分の baseDamage に加え、能力補正＋防具補正＋凍傷1.2倍倍率の差分を追加ダメージとして適用
-  const extraDamage = (weapon.baseDamage + bonusDamage) * takenMult - weapon.baseDamage;
+  // バニラ近接分の baseDamage に加え、能力補正＋防具補正＋強化倍率＋タリスマン連撃＋凍傷1.2倍倍率の差分を追加ダメージとして適用
+  const extraDamage = (weapon.baseDamage + bonusDamage) * comboMult * takenMult - weapon.baseDamage;
 
   if (extraDamage >= 0.5) {
     try {
@@ -316,7 +354,7 @@ export function handleWeaponHitEntity(attacker: Entity, target: Entity, itemStac
   }
 
   if (weapon.hitStatus) {
-    applyWeaponStatusWithArmor(attacker, target, weapon.hitStatus, armorBonus);
+    applyWeaponStatusWithArmor(attacker, target, weapon.hitStatus, armorBonus, talismanBonus);
   }
 
   // 落下中のジャンプ攻撃なら体勢削り 1.6 倍ボーナス
@@ -335,7 +373,8 @@ function castMoonveil(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const origin = player.getHeadLocation();
   const start: Vector3 = { x: origin.x, y: origin.y - 0.25, z: origin.z };
@@ -382,7 +421,8 @@ function castMoonveil(
           EntityDamageCause.magic,
           weapon.skillStatus,
           armorBonus,
-          Math.round(weapon.poiseDamage * 1.3)
+          Math.round(weapon.poiseDamage * 1.3),
+          talismanBonus
         )
       ) {
         safeKnockback(target, horiz.x * 0.65, horiz.z * 0.65, 0.25);
@@ -395,7 +435,8 @@ function castRiversOfBlood(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const slashDelays = [0, 6, 12];
   for (let idx = 0; idx < slashDelays.length; idx++) {
@@ -447,7 +488,8 @@ function castRiversOfBlood(
               EntityDamageCause.magic,
               weapon.skillStatus,
               armorBonus,
-              Math.round(weapon.poiseDamage * 0.6)
+              Math.round(weapon.poiseDamage * 0.6),
+              talismanBonus
             )
           ) {
             safeKnockback(target, horiz.x * 0.45, horiz.z * 0.45, 0.16);
@@ -462,7 +504,8 @@ function castDarkMoonGreatsword(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const head = player.getHeadLocation();
   const start: Vector3 = { x: head.x, y: head.y - 0.25, z: head.z };
@@ -509,7 +552,8 @@ function castDarkMoonGreatsword(
           EntityDamageCause.magic,
           weapon.skillStatus,
           armorBonus,
-          Math.round(weapon.poiseDamage * 1.4)
+          Math.round(weapon.poiseDamage * 1.4),
+          talismanBonus
         )
       ) {
         safeKnockback(target, horiz.x * 0.75, horiz.z * 0.75, 0.3);
@@ -582,7 +626,8 @@ function castHandOfMalenia(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const stageDelays = [0, 8, 16];
 
@@ -623,7 +668,8 @@ function castHandOfMalenia(
             EntityDamageCause.magic,
             weapon.skillStatus,
             armorBonus,
-            Math.round(weapon.poiseDamage * 0.55)
+            Math.round(weapon.poiseDamage * 0.55),
+            talismanBonus
           )
         ) {
           safeKnockback(target, horiz.x * 0.35, horiz.z * 0.35, 0.12);
@@ -693,7 +739,8 @@ function castAntspurRapier(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const head = player.getHeadLocation();
   const dir = normalize3(player.getViewDirection());
@@ -731,7 +778,16 @@ function castAntspurRapier(
     if (!isValidCombatTarget(target, player)) continue;
     const dist = distancePointToSegment(getEntityCenter(target), start, end);
     if (dist <= 1.7) {
-      applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus, 14);
+      applySkillHit(
+        player,
+        target,
+        skillDamage,
+        EntityDamageCause.magic,
+        weapon.skillStatus,
+        armorBonus,
+        14,
+        talismanBonus
+      );
     }
   }
 
@@ -748,6 +804,7 @@ function castAntspurRapier(
     endTick: system.currentTick + 80,
     lastDamageTick: system.currentTick,
     armorBonus,
+    talismanBonus,
   });
 }
 
@@ -765,6 +822,8 @@ function castExecutionersGreataxe(player: Player, skillDamage: number): void {
     playerId: player.id,
     startTick: system.currentTick,
     damage: skillDamage,
+    kind: "executioners_greataxe",
+    horiz,
   });
 }
 
@@ -889,7 +948,8 @@ function castMalikethsBlackBlade(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const horiz = normalizeXZ(player.getViewDirection());
   safeKnockback(player, horiz.x * 1.35, horiz.z * 1.35, 0.36);
@@ -916,7 +976,16 @@ function castMalikethsBlackBlade(
   });
   for (const target of initialTargets) {
     if (!isValidCombatTarget(target, player)) continue;
-    applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus, 20);
+    applySkillHit(
+      player,
+      target,
+      skillDamage,
+      EntityDamageCause.magic,
+      weapon.skillStatus,
+      armorBonus,
+      20,
+      talismanBonus
+    );
   }
 
   // 2秒間(40 tick)持続する赤黒斬撃球体を登録
@@ -929,6 +998,7 @@ function castMalikethsBlackBlade(
     damage: Math.max(4, Math.round(skillDamage * 0.65)),
     status: weapon.skillStatus,
     armorBonus,
+    talismanBonus,
   });
 }
 
@@ -936,7 +1006,8 @@ function castMohgwynsSacredSpear(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const pulseDelays = [0, 10, 20]; // 0.5秒間隔で3回
   for (let idx = 0; idx < pulseDelays.length; idx++) {
@@ -976,7 +1047,8 @@ function castMohgwynsSacredSpear(
             EntityDamageCause.magic,
             weapon.skillStatus,
             armorBonus,
-            12
+            12,
+            talismanBonus
           )
         ) {
           const dx = target.location.x - center.x;
@@ -1154,7 +1226,8 @@ function castEleonorasPoleblade(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const spinDelays = [0, 5, 10, 15];
   for (let idx = 0; idx < spinDelays.length; idx++) {
@@ -1191,7 +1264,8 @@ function castEleonorasPoleblade(
             EntityDamageCause.magic,
             weapon.skillStatus,
             armorBonus,
-            Math.round(weapon.poiseDamage * 0.55)
+            Math.round(weapon.poiseDamage * 0.55),
+            talismanBonus
           )
         ) {
           safeKnockback(target, horiz.x * 0.35, horiz.z * 0.35, 0.12);
@@ -1205,7 +1279,8 @@ function castBloodhoundsFang(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const horiz = normalizeXZ(player.getViewDirection());
   const slashCenter: Vector3 = {
@@ -1237,7 +1312,8 @@ function castBloodhoundsFang(
         EntityDamageCause.magic,
         weapon.skillStatus,
         armorBonus,
-        26
+        26,
+        talismanBonus
       )
     ) {
       safeKnockback(target, horiz.x * 0.55, horiz.z * 0.55, 0.55);
@@ -1544,7 +1620,8 @@ function castDeathsPoker(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const origin: Vector3 = { x: player.location.x, y: player.location.y + 0.35, z: player.location.z };
   const horiz = normalizeXZ(player.getViewDirection());
@@ -1617,7 +1694,8 @@ function castDeathsPoker(
               EntityDamageCause.magic,
               weapon.skillStatus,
               armorBonus,
-              26
+              26,
+              talismanBonus
             )
           ) {
             safeKnockback(target, horiz.x * 0.55, horiz.z * 0.55, 0.2);
@@ -1632,7 +1710,8 @@ function castWingedScythe(
   player: Player,
   weapon: WeaponDefinition,
   skillDamage: number,
-  armorBonus: EquippedArmorBonus
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
 ): void {
   const horiz = normalizeXZ(player.getViewDirection());
   safeKnockback(player, horiz.x * 0.95, horiz.z * 0.95, 0.54);
@@ -1675,7 +1754,8 @@ function castWingedScythe(
             EntityDamageCause.magic,
             weapon.skillStatus,
             armorBonus,
-            15
+            15,
+            talismanBonus
           )
         ) {
           safeKnockback(target, curHoriz.x * 0.5, curHoriz.z * 0.5, idx === 1 ? 0.35 : 0.18);
@@ -1741,15 +1821,371 @@ function castRuinsGreatsword(player: Player, skillDamage: number): void {
   }
 }
 
+function castGiantCrusher(player: Player, skillDamage: number): void {
+  const horiz = normalizeXZ(player.getViewDirection());
+  try {
+    player.addEffect("resistance", 18, { amplifier: 4, showParticles: false });
+    player.playSound("item.trident.riptide_1", { pitch: 0.72, volume: 1.0 });
+  } catch {
+    // 無視
+  }
+  safeKnockback(player, horiz.x * 1.35, horiz.z * 1.35, 0.72);
+
+  activeGreataxeLeaps.push({
+    playerId: player.id,
+    startTick: system.currentTick,
+    damage: skillDamage,
+    kind: "giant_crusher",
+    horiz,
+  });
+}
+
+function castBlackKnife(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
+): void {
+  const head = player.getHeadLocation();
+  const dir = normalize3(player.getViewDirection());
+  const horiz = normalizeXZ(dir);
+
+  try {
+    player.addEffect("resistance", 10, { amplifier: 4, showParticles: false });
+    player.playSound("mob.phantom.flap", { pitch: 1.45, volume: 0.85 });
+  } catch {
+    // 無視
+  }
+  safeKnockback(player, horiz.x * 0.45, horiz.z * 0.45, 0.42);
+
+  const launchDir = dir;
+  const launchOrigin: Vector3 = { x: head.x, y: head.y - 0.1, z: head.z };
+
+  system.runTimeout(() => {
+    if (!player.isValid) return;
+    const curHead = player.getHeadLocation();
+    const start: Vector3 = {
+      x: curHead.x || launchOrigin.x,
+      y: (curHead.y || launchOrigin.y) - 0.2,
+      z: curHead.z || launchOrigin.z,
+    };
+    const range = 20;
+    const end: Vector3 = {
+      x: start.x + launchDir.x * range,
+      y: start.y + launchDir.y * range,
+      z: start.z + launchDir.z * range,
+    };
+    const lHoriz = normalizeXZ(launchDir);
+
+    spawnWideSlashArcLine(
+      player.dimension,
+      "elden:slash_arc_destined",
+      "elden:destined_death",
+      start,
+      launchDir,
+      range,
+      1.35,
+      1.15
+    );
+    try {
+      player.playSound("mob.wither.shoot", { pitch: 1.35, volume: 0.95 });
+      player.playSound("item.trident.throw", { pitch: 1.3, volume: 0.85 });
+    } catch {
+      // 無視
+    }
+
+    const candidates = player.dimension.getEntities({
+      location: start,
+      maxDistance: range + 1.5,
+    });
+    for (const target of candidates) {
+      if (!isValidCombatTarget(target, player)) continue;
+      const dist = distancePointToSegment(getEntityCenter(target), start, end);
+      if (dist <= 2.2) {
+        if (
+          applySkillHit(
+            player,
+            target,
+            skillDamage,
+            EntityDamageCause.magic,
+            weapon.skillStatus,
+            armorBonus,
+            18,
+            talismanBonus
+          )
+        ) {
+          safeKnockback(target, lHoriz.x * 0.75, lHoriz.z * 0.75, 0.25);
+          try {
+            target.addEffect("wither", 120, { amplifier: 1, showParticles: true });
+            target.addEffect("weakness", 120, { amplifier: 0, showParticles: false });
+          } catch {
+            // 無視
+          }
+        }
+      }
+    }
+  }, 4);
+}
+
+function castMarikasHammer(player: Player, skillDamage: number): void {
+  const horiz = normalizeXZ(player.getViewDirection());
+  try {
+    player.addEffect("resistance", 18, { amplifier: 4, showParticles: false });
+    player.playSound("item.trident.riptide_3", { pitch: 1.0, volume: 1.0 });
+  } catch {
+    // 無視
+  }
+  safeKnockback(player, horiz.x * 0.9, horiz.z * 0.9, 0.65);
+
+  activeGreataxeLeaps.push({
+    playerId: player.id,
+    startTick: system.currentTick,
+    damage: skillDamage,
+    kind: "marikas_hammer",
+    horiz,
+  });
+}
+
+function castRoyalGreatsword(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
+): void {
+  const horiz = normalizeXZ(player.getViewDirection());
+  try {
+    player.addEffect("resistance", 18, { amplifier: 4, showParticles: false });
+    player.playSound("item.trident.riptide_1", { pitch: 0.95, volume: 1.0 });
+  } catch {
+    // 無視
+  }
+  safeKnockback(player, horiz.x * 1.35, horiz.z * 1.35, 0.6);
+
+  activeGreataxeLeaps.push({
+    playerId: player.id,
+    startTick: system.currentTick,
+    damage: skillDamage,
+    kind: "royal_greatsword",
+    horiz,
+    weapon,
+    armorBonus,
+    talismanBonus,
+  });
+}
+
+function castNagakiba(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus,
+  talismanBonus: EquippedTalismanBonus
+): void {
+  const spinDelays = [0, 7];
+  for (let idx = 0; idx < spinDelays.length; idx++) {
+    system.runTimeout(() => {
+      if (!player.isValid) return;
+
+      const center: Vector3 = { x: player.location.x, y: player.location.y + 1.0, z: player.location.z };
+      const dim = player.dimension;
+      for (let k = 0; k < 6; k++) {
+        const angle = (Math.PI * 2 * k) / 6 + idx * 0.5;
+        const pos: Vector3 = {
+          x: center.x + Math.cos(angle) * 2.8,
+          y: center.y,
+          z: center.z + Math.sin(angle) * 2.8,
+        };
+        safeSpawnParticle(dim, "elden:slash_arc_crimson", pos);
+        if (k % 2 === 0) {
+          safeSpawnParticle(dim, "elden:blood_slash", pos);
+        }
+      }
+      try {
+        player.playSound("item.trident.riptide_2", { pitch: 1.2 + idx * 0.14, volume: 0.95 });
+      } catch {
+        // 無視
+      }
+
+      const targets = dim.getEntities({
+        location: center,
+        maxDistance: 4.5,
+      });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        if (
+          applySkillHit(
+            player,
+            target,
+            skillDamage,
+            EntityDamageCause.magic,
+            weapon.skillStatus,
+            armorBonus,
+            14,
+            talismanBonus
+          )
+        ) {
+          const dx = target.location.x - center.x;
+          const dz = target.location.z - center.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          safeKnockback(target, (dx / dist) * 0.45, (dz / dist) * 0.45, 0.16);
+        }
+      }
+    }, spinDelays[idx]);
+  }
+}
+
+function castVykesWarSpear(player: Player, skillDamage: number): void {
+  const horiz = normalizeXZ(player.getViewDirection());
+  try {
+    player.addEffect("resistance", 18, { amplifier: 4, showParticles: false });
+    player.playSound("mob.blaze.shoot", { pitch: 1.15, volume: 0.9 });
+  } catch {
+    // 無視
+  }
+  safeKnockback(player, horiz.x * 1.45, horiz.z * 1.45, 0.56);
+
+  activeGreataxeLeaps.push({
+    playerId: player.id,
+    startTick: system.currentTick,
+    damage: skillDamage,
+    kind: "vykes_war_spear",
+    horiz,
+  });
+}
+
+function castGiantsRedBraid(player: Player, skillDamage: number): void {
+  const spinDelays = [0, 8];
+  const spinDamage = Math.max(4, Math.round(skillDamage * 0.6));
+
+  for (let idx = 0; idx < spinDelays.length; idx++) {
+    system.runTimeout(() => {
+      if (!player.isValid) return;
+
+      const center: Vector3 = { x: player.location.x, y: player.location.y + 0.9, z: player.location.z };
+      const dim = player.dimension;
+      for (let k = 0; k < 8; k++) {
+        const angle = (Math.PI * 2 * k) / 8 + idx * 0.4;
+        const r = k % 2 === 0 ? 3.5 : 5.2;
+        safeSpawnParticle(dim, "elden:blasphemous_flame", {
+          x: center.x + Math.cos(angle) * r,
+          y: center.y,
+          z: center.z + Math.sin(angle) * r,
+        });
+      }
+      try {
+        player.playSound("mob.blaze.shoot", { pitch: 0.95 + idx * 0.1, volume: 0.95 });
+        player.playSound("mob.player.attack.sweep", { pitch: 0.85, volume: 0.95 });
+      } catch {
+        // 無視
+      }
+
+      const targets = dim.getEntities({
+        location: center,
+        maxDistance: 6.0,
+      });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        if (applySkillHit(player, target, spinDamage, EntityDamageCause.fire, undefined, undefined, 16)) {
+          const dx = target.location.x - center.x;
+          const dz = target.location.z - center.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          safeKnockback(target, (dx / dist) * 0.65, (dz / dist) * 0.65, 0.22);
+          try {
+            target.setOnFire(3, true);
+          } catch {
+            // 無視
+          }
+        }
+      }
+    }, spinDelays[idx]);
+  }
+}
+
+function castCarianRegalScepter(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number
+): boolean {
+  if (player.isSneaking) {
+    const altRemaining = getWeaponCooldownRemainingSec(player, ALT_CARIAN_COOLDOWN_KEY);
+    if (altRemaining > 0) {
+      player.sendMessage(`§b[${weapon.altSkillNameJa ?? "カーリアの回転魔術"}] §7クールダウン中（残り ${altRemaining.toFixed(1)}秒）`);
+      return false;
+    }
+
+    setCooldown(player, ALT_CARIAN_COOLDOWN_KEY, weapon.altSkillCooldownSec ?? 4.5);
+    const pulseDamage = Math.max(3, Math.round(skillDamage * 0.35));
+    const existing = activeCarianSpins.find((s) => s.playerId === player.id);
+    if (existing) {
+      existing.endTick = system.currentTick + 60;
+      existing.pulseDamage = pulseDamage;
+    } else {
+      activeCarianSpins.push({
+        playerId: player.id,
+        endTick: system.currentTick + 60,
+        lastHitTick: system.currentTick - 8,
+        pulseDamage,
+        angleStep: 0,
+      });
+    }
+
+    try {
+      player.playSound("item.trident.riptide_3", { pitch: 1.4, volume: 0.9 });
+      player.playSound("random.orb", { pitch: 1.5, volume: 0.8 });
+    } catch {
+      // 無視
+    }
+    return true;
+  }
+
+  // レナラの満月: 22m 大型追尾魔力月弾 + 爆発
+  const head = player.getHeadLocation();
+  const dir = normalize3(player.getViewDirection());
+  const startPos: Vector3 = {
+    x: head.x + dir.x * 1.2,
+    y: head.y - 0.1 + dir.y * 1.2,
+    z: head.z + dir.z * 1.2,
+  };
+
+  activeGlintstoneBolts.push({
+    ownerId: player.id,
+    dimensionId: player.dimension.id,
+    pos: startPos,
+    dir,
+    remainingSteps: 8, // 4 tick ごとに 2.75m 進行 = 約22m
+    damage: skillDamage,
+    isFullMoon: true,
+  });
+
+  safeSpawnParticle(player.dimension, "elden:glintstone_beam", startPos);
+  safeSpawnParticle(player.dimension, "elden:comet_beam", startPos);
+  try {
+    player.playSound("beacon.activate", { pitch: 1.45, volume: 0.9 });
+    player.playSound("random.orb", { pitch: 1.2, volume: 0.85 });
+  } catch {
+    // 無視
+  }
+  return true;
+}
+
 export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
   if (!player || !player.isValid || !itemStack) return;
 
   const weapon = WEAPONS[itemStack.typeId];
   if (!weapon) return;
+  if (weapon.id === "elden:golden_order_seal") return;
 
   const stats = getPlayerStats(player);
   const armorBonus = getEquippedArmorBonus(player);
-  const skillDamage = calculateSkillDamage(stats, weapon, armorBonus);
+  const talismanBonus = getEquippedTalismanBonus(player);
+  const comboMult = notifyTalismanHitCombo(player);
+  const upgradeLv = getWeaponUpgradeLevel(itemStack);
+  void upgradeLv;
+  const skillDamage = Math.max(
+    4,
+    Math.round(calculateSkillDamage(stats, weapon, armorBonus, itemStack, talismanBonus) * comboMult)
+  );
 
   // スニーク時に別CD管理する武器
   if (weapon.id === "elden:glintstone_staff" && player.isSneaking) {
@@ -1758,6 +2194,10 @@ export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
   }
   if (weapon.id === "elden:sword_of_night_and_flame" && player.isSneaking) {
     castSwordOfNightAndFlame(player, weapon, skillDamage);
+    return;
+  }
+  if (weapon.id === "elden:carian_regal_scepter" && player.isSneaking) {
+    castCarianRegalScepter(player, weapon, skillDamage);
     return;
   }
 
@@ -1771,25 +2211,25 @@ export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
 
   switch (weapon.id) {
     case "elden:moonveil":
-      castMoonveil(player, weapon, skillDamage, armorBonus);
+      castMoonveil(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:rivers_of_blood":
-      castRiversOfBlood(player, weapon, skillDamage, armorBonus);
+      castRiversOfBlood(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:dark_moon_greatsword":
-      castDarkMoonGreatsword(player, weapon, skillDamage, armorBonus);
+      castDarkMoonGreatsword(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:starscourge_greatsword":
       castStarscourgeGreatsword(player, skillDamage);
       break;
     case "elden:hand_of_malenia":
-      castHandOfMalenia(player, weapon, skillDamage, armorBonus);
+      castHandOfMalenia(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:glintstone_staff":
       castGlintstoneStaff(player, weapon, skillDamage);
       break;
     case "elden:antspur_rapier":
-      castAntspurRapier(player, weapon, skillDamage, armorBonus);
+      castAntspurRapier(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:executioners_greataxe":
       castExecutionersGreataxe(player, skillDamage);
@@ -1801,10 +2241,10 @@ export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
       castSacredRelicSword(player, skillDamage);
       break;
     case "elden:malikeths_black_blade":
-      castMalikethsBlackBlade(player, weapon, skillDamage, armorBonus);
+      castMalikethsBlackBlade(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:mohgwyns_sacred_spear":
-      castMohgwynsSacredSpear(player, weapon, skillDamage, armorBonus);
+      castMohgwynsSacredSpear(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:bolt_of_gransax":
       castBoltOfGransax(player, skillDamage);
@@ -1813,10 +2253,10 @@ export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
       castSwordOfNightAndFlame(player, weapon, skillDamage);
       break;
     case "elden:eleonoras_poleblade":
-      castEleonorasPoleblade(player, weapon, skillDamage, armorBonus);
+      castEleonorasPoleblade(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:bloodhounds_fang":
-      castBloodhoundsFang(player, weapon, skillDamage, armorBonus);
+      castBloodhoundsFang(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:golden_halberd":
       castGoldenHalberd(player, weapon, skillDamage);
@@ -1834,13 +2274,37 @@ export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
       castMisericorde(player, skillDamage);
       break;
     case "elden:deaths_poker":
-      castDeathsPoker(player, weapon, skillDamage, armorBonus);
+      castDeathsPoker(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:winged_scythe":
-      castWingedScythe(player, weapon, skillDamage, armorBonus);
+      castWingedScythe(player, weapon, skillDamage, armorBonus, talismanBonus);
       break;
     case "elden:ruins_greatsword":
       castRuinsGreatsword(player, skillDamage);
+      break;
+    case "elden:giant_crusher":
+      castGiantCrusher(player, skillDamage);
+      break;
+    case "elden:black_knife":
+      castBlackKnife(player, weapon, skillDamage, armorBonus, talismanBonus);
+      break;
+    case "elden:marikas_hammer":
+      castMarikasHammer(player, skillDamage);
+      break;
+    case "elden:royal_greatsword":
+      castRoyalGreatsword(player, weapon, skillDamage, armorBonus, talismanBonus);
+      break;
+    case "elden:nagakiba":
+      castNagakiba(player, weapon, skillDamage, armorBonus, talismanBonus);
+      break;
+    case "elden:vykes_war_spear":
+      castVykesWarSpear(player, skillDamage);
+      break;
+    case "elden:giants_red_braid":
+      castGiantsRedBraid(player, skillDamage);
+      break;
+    case "elden:carian_regal_scepter":
+      castCarianRegalScepter(player, weapon, skillDamage);
       break;
   }
 }
@@ -1862,7 +2326,13 @@ function tickCometAzurBeams(now: number): void {
     const weapon = WEAPONS["elden:glintstone_staff"];
     const stats = getPlayerStats(player);
     const armorBonus = getEquippedArmorBonus(player);
-    const pulseDamage = Math.max(3, Math.round(calculateSkillDamage(stats, weapon, armorBonus) * 0.45));
+    const talismanBonus = getEquippedTalismanBonus(player);
+    const held = getPlayerHeldWeaponItem(player);
+    const staffItem = held?.typeId === "elden:glintstone_staff" ? held : undefined;
+    const pulseDamage = Math.max(
+      3,
+      Math.round(calculateSkillDamage(stats, weapon, armorBonus, staffItem, talismanBonus) * 0.45)
+    );
 
     const head = player.getHeadLocation();
     const start: Vector3 = { x: head.x, y: head.y - 0.15, z: head.z };
@@ -1897,6 +2367,45 @@ function tickCometAzurBeams(now: number): void {
   }
 }
 
+function triggerFullMoonExplosion(
+  owner: Player,
+  dim: Dimension,
+  center: Vector3,
+  damage: number
+): void {
+  safeSpawnParticle(dim, "elden:glintstone_beam", center);
+  safeSpawnParticle(dim, "elden:comet_beam", center);
+  safeSpawnParticle(dim, "elden:shockwave_dust", center);
+  for (let k = 0; k < 4; k++) {
+    const angle = (Math.PI * 2 * k) / 4;
+    safeSpawnParticle(dim, "elden:glintstone_beam", {
+      x: center.x + Math.cos(angle) * 2.4,
+      y: center.y,
+      z: center.z + Math.sin(angle) * 2.4,
+    });
+  }
+  try {
+    dim.playSound("random.explode", center, { pitch: 0.9, volume: 0.95 });
+    owner.playSound("mob.warden.sonic_boom", { pitch: 1.4, volume: 0.7 });
+  } catch {
+    // 無視
+  }
+
+  const targets = dim.getEntities({
+    location: center,
+    maxDistance: 4.5,
+  });
+  for (const target of targets) {
+    if (!isValidCombatTarget(target, owner)) continue;
+    if (applySkillHit(owner, target, damage, EntityDamageCause.magic, undefined, undefined, 28)) {
+      const dx = target.location.x - center.x;
+      const dz = target.location.z - center.z;
+      const dist = Math.hypot(dx, dz) || 1;
+      safeKnockback(target, (dx / dist) * 0.95, (dz / dist) * 0.95, 0.35);
+    }
+  }
+}
+
 function tickGlintstoneBolts(): void {
   for (let i = activeGlintstoneBolts.length - 1; i >= 0; i--) {
     const bolt = activeGlintstoneBolts[i];
@@ -1921,7 +2430,7 @@ function tickGlintstoneBolts(): void {
 
     // 進行方向付近の敵へゆるやかに追尾補正
     try {
-      const seekRadius = 5.0;
+      const seekRadius = bolt.isFullMoon ? 7.0 : 5.0;
       const nearby = dim.getEntities({
         location: bolt.pos,
         maxDistance: seekRadius,
@@ -1955,7 +2464,7 @@ function tickGlintstoneBolts(): void {
       // 無視
     }
 
-    const stepLength = 3.3;
+    const stepLength = bolt.isFullMoon ? 2.75 : 3.3;
     const nextPos: Vector3 = {
       x: bolt.pos.x + bolt.dir.x * stepLength,
       y: bolt.pos.y + bolt.dir.y * stepLength,
@@ -1964,27 +2473,35 @@ function tickGlintstoneBolts(): void {
 
     try {
       dim.spawnParticle("elden:glintstone_beam", nextPos);
+      if (bolt.isFullMoon) {
+        dim.spawnParticle("elden:comet_beam", nextPos);
+      }
       const hitCandidates = dim.getEntities({
         location: nextPos,
-        maxDistance: 2.6,
+        maxDistance: bolt.isFullMoon ? 3.2 : 2.6,
       });
 
       let hitTarget: Entity | undefined;
+      const hitThreshold = bolt.isFullMoon ? 2.2 : 1.8;
       for (const candidate of hitCandidates) {
         if (!isValidCombatTarget(candidate, owner)) continue;
         const dist = distancePointToSegment(getEntityCenter(candidate), bolt.pos, nextPos);
-        if (dist <= 1.8) {
+        if (dist <= hitThreshold) {
           hitTarget = candidate;
           break;
         }
       }
 
       if (hitTarget) {
-        applySkillHit(owner, hitTarget, bolt.damage, EntityDamageCause.magic, undefined, undefined, 8);
-        const horiz = normalizeXZ(bolt.dir);
-        safeKnockback(hitTarget, horiz.x * 0.35, horiz.z * 0.35, 0.14);
-        dim.spawnParticle("elden:glintstone_beam", getEntityCenter(hitTarget));
-        owner.playSound("random.orb", { pitch: 0.9, volume: 0.75 });
+        if (bolt.isFullMoon) {
+          triggerFullMoonExplosion(owner, dim, getEntityCenter(hitTarget), bolt.damage);
+        } else {
+          applySkillHit(owner, hitTarget, bolt.damage, EntityDamageCause.magic, undefined, undefined, 8);
+          const horiz = normalizeXZ(bolt.dir);
+          safeKnockback(hitTarget, horiz.x * 0.35, horiz.z * 0.35, 0.14);
+          dim.spawnParticle("elden:glintstone_beam", getEntityCenter(hitTarget));
+          owner.playSound("random.orb", { pitch: 0.9, volume: 0.75 });
+        }
         activeGlintstoneBolts.splice(i, 1);
         continue;
       }
@@ -1995,6 +2512,10 @@ function tickGlintstoneBolts(): void {
 
     bolt.pos = nextPos;
     bolt.remainingSteps -= 1;
+    if (bolt.isFullMoon && bolt.remainingSteps <= 0) {
+      triggerFullMoonExplosion(owner, dim, nextPos, bolt.damage);
+      activeGlintstoneBolts.splice(i, 1);
+    }
   }
 }
 
@@ -2049,7 +2570,9 @@ function tickRotFogZones(now: number): void {
           2,
           EntityDamageCause.magic,
           { type: "scarlet_rot", amount: 16 },
-          zone.armorBonus
+          zone.armorBonus,
+          undefined,
+          zone.talismanBonus
         );
       }
     } catch {
@@ -2074,12 +2597,185 @@ function tickGreataxeLeaps(now: number): void {
     activeGreataxeLeaps.splice(i, 1);
 
     const center: Vector3 = { ...player.location };
-    safeSpawnParticle(player.dimension, "elden:shockwave_dust", {
+    const dim = player.dimension;
+
+    if (leap.kind === "giant_crusher") {
+      safeSpawnParticle(dim, "elden:earthshaker_wave", { x: center.x, y: center.y + 0.35, z: center.z });
+      safeSpawnParticle(dim, "elden:shockwave_dust", { x: center.x, y: center.y + 0.45, z: center.z });
+      for (let k = 0; k < 6; k++) {
+        const angle = (Math.PI * 2 * k) / 6;
+        safeSpawnParticle(dim, "elden:earthshaker_wave", {
+          x: center.x + Math.cos(angle) * 3.5,
+          y: center.y + 0.3,
+          z: center.z + Math.sin(angle) * 3.5,
+        });
+      }
+      try {
+        player.playSound("random.explode", { pitch: 0.55, volume: 1.0 });
+        player.playSound("random.anvil_land", { pitch: 0.65, volume: 0.9 });
+      } catch {
+        // 無視
+      }
+      const targets = dim.getEntities({ location: center, maxDistance: 6.0 });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        const dx = target.location.x - center.x;
+        const dz = target.location.z - center.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        applySkillHit(player, target, leap.damage, EntityDamageCause.magic, undefined, undefined, 52);
+        safeKnockback(target, (dx / dist) * 1.6, (dz / dist) * 1.6, 0.75);
+      }
+      continue;
+    }
+
+    if (leap.kind === "marikas_hammer") {
+      safeSpawnParticle(dim, "elden:golden_wave", { x: center.x, y: center.y + 0.45, z: center.z });
+      safeSpawnParticle(dim, "elden:shockwave_dust", { x: center.x, y: center.y + 0.35, z: center.z });
+      for (let k = 0; k < 8; k++) {
+        const angle = (Math.PI * 2 * k) / 8;
+        safeSpawnParticle(dim, "elden:golden_wave", {
+          x: center.x + Math.cos(angle) * 4.5,
+          y: center.y + 0.4,
+          z: center.z + Math.sin(angle) * 4.5,
+        });
+      }
+      try {
+        player.playSound("beacon.activate", { pitch: 1.15, volume: 1.0 });
+        player.playSound("random.explode", { pitch: 0.75, volume: 0.95 });
+      } catch {
+        // 無視
+      }
+      const targets = dim.getEntities({ location: center, maxDistance: 7.5 });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        const dx = target.location.x - center.x;
+        const dz = target.location.z - center.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        applySkillHit(player, target, leap.damage, EntityDamageCause.magic, undefined, undefined, 38);
+        safeKnockback(target, (dx / dist) * 1.35, (dz / dist) * 1.35, 0.65);
+      }
+      continue;
+    }
+
+    if (leap.kind === "royal_greatsword") {
+      safeSpawnParticle(dim, "elden:slash_arc_frost", { x: center.x, y: center.y + 0.8, z: center.z });
+      safeSpawnParticle(dim, "elden:shockwave_dust", { x: center.x, y: center.y + 0.35, z: center.z });
+      try {
+        player.playSound("random.explode", { pitch: 0.8, volume: 0.85 });
+      } catch {
+        // 無視
+      }
+      const slamDmg = Math.max(4, Math.round(leap.damage * 0.6));
+      const targets = dim.getEntities({ location: center, maxDistance: 4.5 });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        applySkillHit(
+          player,
+          target,
+          slamDmg,
+          EntityDamageCause.magic,
+          { type: "frostbite", amount: 25 },
+          leap.armorBonus,
+          28,
+          leap.talismanBonus
+        );
+      }
+
+      // 0.4秒(8 tick)後に冷気大爆発
+      const burstCenter = { ...center };
+      const burstDim = dim;
+      system.runTimeout(() => {
+        if (!player.isValid) return;
+        safeSpawnParticle(burstDim, "elden:frost_burst", { x: burstCenter.x, y: burstCenter.y + 0.9, z: burstCenter.z });
+        safeSpawnParticle(burstDim, "elden:slash_arc_frost", { x: burstCenter.x, y: burstCenter.y + 0.9, z: burstCenter.z });
+        for (let k = 0; k < 6; k++) {
+          const angle = (Math.PI * 2 * k) / 6;
+          safeSpawnParticle(burstDim, "elden:frost_burst", {
+            x: burstCenter.x + Math.cos(angle) * 3.2,
+            y: burstCenter.y + 0.6,
+            z: burstCenter.z + Math.sin(angle) * 3.2,
+          });
+        }
+        try {
+          burstDim.playSound("random.glass", burstCenter, { pitch: 0.85, volume: 1.0 });
+          burstDim.playSound("random.explode", burstCenter, { pitch: 0.75, volume: 0.9 });
+        } catch {
+          // 無視
+        }
+        const burstDmg = Math.max(4, Math.round(leap.damage * 0.65));
+        try {
+          const burstTargets = burstDim.getEntities({ location: burstCenter, maxDistance: 5.5 });
+          for (const target of burstTargets) {
+            if (!isValidCombatTarget(target, player)) continue;
+            const dx = target.location.x - burstCenter.x;
+            const dz = target.location.z - burstCenter.z;
+            const dist = Math.hypot(dx, dz) || 1;
+            applySkillHit(
+              player,
+              target,
+              burstDmg,
+              EntityDamageCause.magic,
+              leap.weapon?.skillStatus ?? { type: "frostbite", amount: 60 },
+              leap.armorBonus,
+              24,
+              leap.talismanBonus
+            );
+            safeKnockback(target, (dx / dist) * 1.15, (dz / dist) * 1.15, 0.5);
+          }
+        } catch {
+          // 無視
+        }
+      }, 8);
+      continue;
+    }
+
+    if (leap.kind === "vykes_war_spear") {
+      const impact: Vector3 = {
+        x: center.x + leap.horiz.x * 1.5,
+        y: center.y + 0.35,
+        z: center.z + leap.horiz.z * 1.5,
+      };
+      safeSpawnParticle(dim, "elden:frenzied_flame", { x: impact.x, y: impact.y + 0.5, z: impact.z });
+      safeSpawnParticle(dim, "elden:shockwave_dust", impact);
+      for (let k = 0; k < 6; k++) {
+        const angle = (Math.PI * 2 * k) / 6;
+        safeSpawnParticle(dim, "elden:frenzied_flame", {
+          x: impact.x + Math.cos(angle) * 2.8,
+          y: impact.y + 0.4,
+          z: impact.z + Math.sin(angle) * 2.8,
+        });
+      }
+      try {
+        player.playSound("mob.blaze.shoot", { pitch: 0.85, volume: 1.0 });
+        player.playSound("random.explode", { pitch: 0.8, volume: 0.95 });
+      } catch {
+        // 無視
+      }
+      const targets = dim.getEntities({ location: impact, maxDistance: 5.0 });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        const dx = target.location.x - impact.x;
+        const dz = target.location.z - impact.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        if (applySkillHit(player, target, leap.damage, EntityDamageCause.fire, undefined, undefined, 32)) {
+          safeKnockback(target, (dx / dist) * 1.2, (dz / dist) * 1.2, 0.55);
+          try {
+            target.setOnFire(4, true);
+          } catch {
+            // 無視
+          }
+        }
+      }
+      continue;
+    }
+
+    // 断胴の大鉈 (獅子斬り)
+    safeSpawnParticle(dim, "elden:shockwave_dust", {
       x: center.x,
       y: center.y + 0.35,
       z: center.z,
     });
-    safeSpawnParticle(player.dimension, "elden:gravity_wave", {
+    safeSpawnParticle(dim, "elden:gravity_wave", {
       x: center.x,
       y: center.y + 0.45,
       z: center.z,
@@ -2090,7 +2786,7 @@ function tickGreataxeLeaps(now: number): void {
       // 無視
     }
 
-    const targets = player.dimension.getEntities({
+    const targets = dim.getEntities({
       location: center,
       maxDistance: 5.0,
     });
@@ -2232,8 +2928,58 @@ function tickDestinedDeathSpheres(now: number): void {
           EntityDamageCause.magic,
           sphere.status,
           sphere.armorBonus,
-          7
+          7,
+          sphere.talismanBonus
         );
+      }
+    } catch {
+      // 無視
+    }
+  }
+}
+
+function tickCarianSpins(now: number): void {
+  for (let i = activeCarianSpins.length - 1; i >= 0; i--) {
+    const spin = activeCarianSpins[i];
+    if (now > spin.endTick) {
+      activeCarianSpins.splice(i, 1);
+      continue;
+    }
+
+    const player = world.getAllPlayers().find((p) => p.id === spin.playerId);
+    if (!player || !player.isValid) {
+      activeCarianSpins.splice(i, 1);
+      continue;
+    }
+
+    spin.angleStep += 1;
+    const center: Vector3 = { x: player.location.x, y: player.location.y + 1.0, z: player.location.z };
+    const baseAngle = spin.angleStep * 0.9;
+    for (let k = 0; k < 3; k++) {
+      const a = baseAngle + (Math.PI * 2 * k) / 3;
+      const pos: Vector3 = {
+        x: center.x + Math.cos(a) * 2.6,
+        y: center.y,
+        z: center.z + Math.sin(a) * 2.6,
+      };
+      safeSpawnParticle(player.dimension, "elden:glintstone_beam", pos);
+      if (k === 0) {
+        safeSpawnParticle(player.dimension, "elden:slash_arc_cyan", pos);
+      }
+    }
+
+    if (now - spin.lastHitTick < 8) continue;
+    spin.lastHitTick = now;
+
+    try {
+      player.playSound("item.trident.riptide_2", { pitch: 1.5, volume: 0.6 });
+      const targets = player.dimension.getEntities({
+        location: center,
+        maxDistance: 3.5,
+      });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        applySkillHit(player, target, spin.pulseDamage, EntityDamageCause.magic, undefined, undefined, 6);
       }
     } catch {
       // 無視
@@ -2244,6 +2990,7 @@ function tickDestinedDeathSpheres(now: number): void {
 export function tickWeaponEffects(): void {
   const now = system.currentTick;
   tickCometAzurBeams(now);
+  tickCarianSpins(now);
   tickGlintstoneBolts();
   tickRotFogZones(now);
   tickGreataxeLeaps(now);

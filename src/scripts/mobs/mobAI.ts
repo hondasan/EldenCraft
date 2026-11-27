@@ -20,6 +20,8 @@ interface MinionProjectile {
   targetPlayerId?: string;
   homing: boolean;
   bleedAmount?: number;
+  rotAmount?: number;
+  fireSeconds?: number;
   destinedDeath?: boolean;
 }
 
@@ -185,6 +187,16 @@ function stepMinionProjectiles(): void {
         if (!tryDamagePlayer(player, proj.damage, EntityDamageCause.magic, attackerEntity)) continue;
         if (proj.bleedAmount && proj.bleedAmount > 0) {
           applyStatusBuildup(player, "bleed", proj.bleedAmount, attackerEntity);
+        }
+        if (proj.rotAmount && proj.rotAmount > 0) {
+          applyStatusBuildup(player, "scarlet_rot", proj.rotAmount, attackerEntity);
+        }
+        if (proj.fireSeconds && proj.fireSeconds > 0) {
+          try {
+            player.setOnFire(proj.fireSeconds, true);
+          } catch {
+            // 無視
+          }
         }
         if (proj.destinedDeath) {
           applyDestinedDeathDebuff(player);
@@ -517,8 +529,303 @@ function performLivingJarSpin(mob: Entity, now: number): void {
   }
 }
 
+function performGodskinApostle(mob: Entity, now: number): void {
+  const nearby = getNearbyAlivePlayers(mob.dimension, mob.location, 20.0);
+  if (nearby.length === 0) return;
+  const closest = getClosestPlayer(nearby, mob.location);
+  if (!closest) return;
+
+  // 8〜20m: 黒炎弾投擲
+  if (closest.dist >= 8.0 && closest.dist <= 20.0) {
+    skillCooldownUntil.set(mob.id, now + 90);
+    const startPos: Vector3 = {
+      x: mob.location.x,
+      y: mob.location.y + 1.45,
+      z: mob.location.z,
+    };
+    const dir = normalize3D(
+      closest.player.location.x - startPos.x,
+      closest.player.location.y + 1.0 - startPos.y,
+      closest.player.location.z - startPos.z
+    );
+    safeSound(mob.dimension, "mob.blaze.shoot", startPos, 0.9, 1.0);
+    safeParticle(mob.dimension, "elden:black_flame", startPos);
+
+    activeProjectiles.push({
+      attackerId: mob.id,
+      dimensionId: mob.dimension.id,
+      pos: startPos,
+      vel: dir,
+      speed: 1.55,
+      damage: 7,
+      particle: "elden:black_flame",
+      secondaryParticle: "elden:destined_death",
+      hitRadius: 1.5,
+      stepsRemaining: 18,
+      targetPlayerId: closest.player.id,
+      homing: false,
+      fireSeconds: 3,
+    });
+    ensureProjectileLoop();
+    return;
+  }
+
+  // 近接(4.8m以内): 黒炎回転連撃
+  if (closest.dist <= 4.8) {
+    skillCooldownUntil.set(mob.id, now + 95);
+    for (const delay of [0, 8]) {
+      system.runTimeout(() => {
+        if (!isEntityAlive(mob)) return;
+        const center: Vector3 = { x: mob.location.x, y: mob.location.y + 1.0, z: mob.location.z };
+        safeSound(mob.dimension, "item.trident.riptide_2", center, 1.05, 0.95);
+        safeParticle(mob.dimension, "elden:black_flame", center);
+        for (let k = 0; k < 4; k++) {
+          const angle = (Math.PI * 2 * k) / 4;
+          safeParticle(mob.dimension, "elden:slash_arc_crimson", {
+            x: center.x + Math.cos(angle) * 2.4,
+            y: center.y,
+            z: center.z + Math.sin(angle) * 2.4,
+          });
+        }
+        const closeHits = getNearbyAlivePlayers(mob.dimension, mob.location, 4.4);
+        for (const p of closeHits) {
+          if (!tryDamagePlayer(p, 5, EntityDamageCause.fire, mob)) continue;
+          try {
+            p.setOnFire(2, true);
+            const kDir = normalizeXZ(p.location.x - mob.location.x, p.location.z - mob.location.z);
+            p.applyKnockback({ x: kDir.x * 0.75, z: kDir.z * 0.75 }, 0.2);
+          } catch {
+            // 無視
+          }
+        }
+      }, delay);
+    }
+  }
+}
+
+function performNightsCavalryCharge(mob: Entity, now: number): void {
+  const nearby = getNearbyAlivePlayers(mob.dimension, mob.location, 12.0);
+  const closest = getClosestPlayer(nearby, mob.location);
+  if (!closest) return;
+
+  skillCooldownUntil.set(mob.id, now + 95);
+  const dir = normalizeXZ(
+    closest.player.location.x - mob.location.x,
+    closest.player.location.z - mob.location.z
+  );
+  safeSound(mob.dimension, "mob.horse.gallop", mob.location, 0.85, 1.0);
+  safeSound(mob.dimension, "mob.ravager.roar", mob.location, 1.1, 0.85);
+  safeParticle(mob.dimension, "elden:shockwave_dust", {
+    x: mob.location.x,
+    y: mob.location.y + 0.35,
+    z: mob.location.z,
+  });
+
+  try {
+    mob.applyKnockback({ x: dir.x * 2.0, z: dir.z * 2.0 }, 0.16);
+  } catch {
+    // 無視
+  }
+
+  const hitIds = new Set<string>();
+  const applyChargeHits = () => {
+    if (!isEntityAlive(mob)) return;
+    safeParticle(mob.dimension, "elden:shockwave_dust", {
+      x: mob.location.x,
+      y: mob.location.y + 0.35,
+      z: mob.location.z,
+    });
+    const hits = getNearbyAlivePlayers(mob.dimension, mob.location, 3.6);
+    for (const player of hits) {
+      if (hitIds.has(player.id)) continue;
+      if (!tryDamagePlayer(player, 8, EntityDamageCause.entityAttack, mob)) continue;
+      hitIds.add(player.id);
+      const pDir = normalizeXZ(player.location.x - mob.location.x, player.location.z - mob.location.z);
+      try {
+        player.applyKnockback({ x: pDir.x * 1.45, z: pDir.z * 1.45 }, 0.42);
+      } catch {
+        // 無視
+      }
+    }
+  };
+
+  applyChargeHits();
+  system.runTimeout(applyChargeHits, 5);
+}
+
+function performTrollEarthshaker(mob: Entity, now: number): void {
+  const nearby = getNearbyAlivePlayers(mob.dimension, mob.location, 7.5);
+  if (nearby.length === 0) return;
+
+  skillCooldownUntil.set(mob.id, now + 115);
+  const center: Vector3 = { x: mob.location.x, y: mob.location.y + 0.35, z: mob.location.z };
+  safeSound(mob.dimension, "mob.ravager.roar", center, 0.7, 1.0);
+  safeSound(mob.dimension, "random.explode", center, 0.65, 1.0);
+  safeParticle(mob.dimension, "elden:earthshaker_wave", center);
+  safeParticle(mob.dimension, "elden:shockwave_dust", center);
+
+  for (let k = 0; k < 6; k++) {
+    const angle = (Math.PI * 2 * k) / 6;
+    safeParticle(mob.dimension, "elden:earthshaker_wave", {
+      x: center.x + Math.cos(angle) * 4.0,
+      y: center.y,
+      z: center.z + Math.sin(angle) * 4.0,
+    });
+  }
+
+  for (const player of nearby) {
+    if (!tryDamagePlayer(player, 9, EntityDamageCause.entityAttack, mob)) continue;
+    const dir = normalizeXZ(player.location.x - mob.location.x, player.location.z - mob.location.z);
+    try {
+      player.applyKnockback({ x: dir.x * 1.6, z: dir.z * 1.6 }, 0.58);
+    } catch {
+      // 無視
+    }
+  }
+}
+
+function performSanguineNobleCombo(mob: Entity, now: number): void {
+  const nearby = getNearbyAlivePlayers(mob.dimension, mob.location, 5.5);
+  const closest = getClosestPlayer(nearby, mob.location);
+  if (!closest) return;
+
+  skillCooldownUntil.set(mob.id, now + 90);
+  const dashDir = normalizeXZ(
+    closest.player.location.x - mob.location.x,
+    closest.player.location.z - mob.location.z
+  );
+  try {
+    mob.applyKnockback({ x: dashDir.x * 0.95, z: dashDir.z * 0.95 }, 0.12);
+  } catch {
+    // 無視
+  }
+
+  for (const delay of [0, 6]) {
+    system.runTimeout(() => {
+      if (!isEntityAlive(mob)) return;
+      const slashPos: Vector3 = {
+        x: mob.location.x + dashDir.x * 1.5,
+        y: mob.location.y + 1.0,
+        z: mob.location.z + dashDir.z * 1.5,
+      };
+      safeSound(mob.dimension, "item.trident.riptide_2", slashPos, 1.3, 0.9);
+      safeParticle(mob.dimension, "elden:slash_arc_crimson", slashPos);
+      safeParticle(mob.dimension, "elden:blood_slash", slashPos);
+
+      const hits = getNearbyAlivePlayers(mob.dimension, mob.location, 4.0);
+      for (const player of hits) {
+        if (!tryDamagePlayer(player, 5, EntityDamageCause.entityAttack, mob)) continue;
+        applyStatusBuildup(player, "bleed", 28, mob);
+        const pDir = normalizeXZ(player.location.x - mob.location.x, player.location.z - mob.location.z);
+        try {
+          player.applyKnockback({ x: pDir.x * 0.5, z: pDir.z * 0.5 }, 0.16);
+        } catch {
+          // 無視
+        }
+      }
+    }, delay);
+  }
+}
+
+function performImpLunge(mob: Entity, now: number): void {
+  const nearby = getNearbyAlivePlayers(mob.dimension, mob.location, 8.0);
+  const closest = getClosestPlayer(nearby, mob.location);
+  if (!closest) return;
+
+  skillCooldownUntil.set(mob.id, now + 75);
+  const dir = normalizeXZ(
+    closest.player.location.x - mob.location.x,
+    closest.player.location.z - mob.location.z
+  );
+  safeSound(mob.dimension, "mob.phantom.flap", mob.location, 1.6, 0.85);
+  safeParticle(mob.dimension, "elden:dodge_trail", {
+    x: mob.location.x,
+    y: mob.location.y + 0.6,
+    z: mob.location.z,
+  });
+
+  try {
+    mob.applyKnockback({ x: dir.x * 1.6, z: dir.z * 1.6 }, 0.3);
+  } catch {
+    // 無視
+  }
+
+  const hitIds = new Set<string>();
+  const applyBite = () => {
+    if (!isEntityAlive(mob)) return;
+    const hits = getNearbyAlivePlayers(mob.dimension, mob.location, 3.0);
+    for (const player of hits) {
+      if (hitIds.has(player.id)) continue;
+      if (!tryDamagePlayer(player, 4, EntityDamageCause.entityAttack, mob)) continue;
+      hitIds.add(player.id);
+      applyStatusBuildup(player, "bleed", 24, mob);
+      safeParticle(mob.dimension, "elden:blood_slash", {
+        x: player.location.x,
+        y: player.location.y + 0.9,
+        z: player.location.z,
+      });
+    }
+  };
+
+  applyBite();
+  system.runTimeout(applyBite, 4);
+}
+
+function performKindredOfRotCast(mob: Entity, now: number): void {
+  const nearby = getNearbyAlivePlayers(mob.dimension, mob.location, 20.0);
+  const closest = getClosestPlayer(nearby, mob.location);
+  if (!closest) return;
+
+  skillCooldownUntil.set(mob.id, now + 95);
+  const startPos: Vector3 = {
+    x: mob.location.x,
+    y: mob.location.y + 1.25,
+    z: mob.location.z,
+  };
+  const baseDir = normalize3D(
+    closest.player.location.x - startPos.x,
+    closest.player.location.y + 0.95 - startPos.y,
+    closest.player.location.z - startPos.z
+  );
+
+  // 近距離なら後方ステップして牽制
+  if (closest.dist < 4.5) {
+    const back = normalizeXZ(mob.location.x - closest.player.location.x, mob.location.z - closest.player.location.z);
+    try {
+      mob.applyKnockback({ x: back.x * 1.0, z: back.z * 1.0 }, 0.22);
+    } catch {
+      // 無視
+    }
+  }
+
+  safeSound(mob.dimension, "mob.witch.ambient", startPos, 1.2, 0.95);
+  safeParticle(mob.dimension, "elden:rot_spore", startPos);
+
+  const baseYaw = Math.atan2(baseDir.z, baseDir.x);
+  for (const offsetDeg of [-10, 0, 10]) {
+    const rad = baseYaw + (offsetDeg * Math.PI) / 180;
+    const horizLen = Math.hypot(baseDir.x, baseDir.z) || 0.01;
+    const vel = normalize3D(Math.cos(rad) * horizLen, baseDir.y, Math.sin(rad) * horizLen);
+    activeProjectiles.push({
+      attackerId: mob.id,
+      dimensionId: mob.dimension.id,
+      pos: startPos,
+      vel,
+      speed: 1.55,
+      damage: 4,
+      particle: "elden:rot_spore",
+      hitRadius: 1.3,
+      stepsRemaining: 18,
+      targetPlayerId: closest.player.id,
+      homing: offsetDeg === 0,
+      rotAmount: 26,
+    });
+  }
+  ensureProjectileLoop();
+}
+
 /**
- * 雑魚モブ 9 種の固有スキル AI を処理する（10 tick 毎呼び出し想定）。
+ * 雑魚モブ 15 種の固有スキル AI を処理する（10 tick 毎呼び出し想定）。
  */
 export function tickMinionAI(): void {
   const now = system.currentTick;
@@ -574,6 +881,24 @@ export function tickMinionAI(): void {
       case "elden:living_jar":
         performLivingJarSpin(mob, now);
         break;
+      case "elden:godskin_apostle":
+        performGodskinApostle(mob, now);
+        break;
+      case "elden:nights_cavalry":
+        performNightsCavalryCharge(mob, now);
+        break;
+      case "elden:troll":
+        performTrollEarthshaker(mob, now);
+        break;
+      case "elden:sanguine_noble":
+        performSanguineNobleCombo(mob, now);
+        break;
+      case "elden:imp":
+        performImpLunge(mob, now);
+        break;
+      case "elden:kindred_of_rot":
+        performKindredOfRotCast(mob, now);
+        break;
     }
   }
 
@@ -592,12 +917,34 @@ export function tickMinionAI(): void {
 export function handleMinionHitPlayer(attacker: Entity, target: Entity): void {
   if (!attacker.isValid || !target.isValid) return;
 
-  if (attacker.typeId === "elden:cleanrot_knight") {
+  if (attacker.typeId === "elden:cleanrot_knight" || attacker.typeId === "elden:kindred_of_rot") {
     if (target instanceof Player && isPlayerInvulnerable(target)) {
       notifyDodgeSuccess(target);
       return;
     }
-    applyStatusBuildup(target, "scarlet_rot", 28, attacker);
+    applyStatusBuildup(target, "scarlet_rot", attacker.typeId === "elden:kindred_of_rot" ? 24 : 28, attacker);
+    return;
+  }
+
+  if (attacker.typeId === "elden:sanguine_noble" || attacker.typeId === "elden:imp") {
+    if (target instanceof Player && isPlayerInvulnerable(target)) {
+      notifyDodgeSuccess(target);
+      return;
+    }
+    applyStatusBuildup(target, "bleed", attacker.typeId === "elden:sanguine_noble" ? 22 : 18, attacker);
+    return;
+  }
+
+  if (attacker.typeId === "elden:godskin_apostle") {
+    if (target instanceof Player && isPlayerInvulnerable(target)) {
+      notifyDodgeSuccess(target);
+      return;
+    }
+    try {
+      target.setOnFire(2, true);
+    } catch {
+      // 無視
+    }
     return;
   }
 

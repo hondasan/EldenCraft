@@ -12,6 +12,13 @@ import {
   setPlayerGraces,
   setPlayerStats,
 } from "./storage.ts";
+import { openTalismanMenu } from "./talismans.ts";
+import {
+  ROUNDTABLE_CENTER,
+  isInsideRoundtable,
+  returnFromRoundtable,
+  teleportToRoundtable,
+} from "../world/roundtable.ts";
 
 const DEBUFF_EFFECT_IDS = [
   "wither",
@@ -293,6 +300,7 @@ async function openGraceMenu(player: Player, currentGraceId: string): Promise<vo
   const currentGrace = graces.find((g) => g.id === currentGraceId);
   const seedCount = countItemInInventory(player, "elden:golden_seed");
   const nextCost = getNextLevelCost(stats.level);
+  const insideRoundtable = isInsideRoundtable(player);
 
   const form = new ActionFormData()
     .title(`§6祝福 — ${currentGrace?.name ?? "狭間の祝福"}`)
@@ -302,6 +310,12 @@ async function openGraceMenu(player: Player, currentGraceId: string): Promise<vo
         `§c聖杯瓶: §f${flask.charges}/${flask.maxCharges} §7| §6黄金の種子: §f${seedCount}個`,
       ].join("\n")
     )
+    .button(
+      insideRoundtable
+        ? "§a元の場所へ帰還\n§7円卓を訪れる前の場所へ戻る"
+        : "§e円卓へ移動（Roundtable Hold）\n§7鍛冶師ヒューグ・ローデリカ・老婆たちの待つ聖域へ"
+    )
+    .button("§dタリスマン装備（最大4枠）\n§7所持タリスマンの付け替え")
     .button("§6黄金律の祈願（ルーンガチャ）\n§7ルーンを捧げて★5武器・防具を獲得")
     .button(`① レベルアップ\n§7VIG:${stats.vig} STR:${stats.str} DEX:${stats.dex} INT:${stats.int}`)
     .button(`② ファストトラベル\n§7登録済み祝福 (${graces.length}箇所)`)
@@ -318,21 +332,31 @@ async function openGraceMenu(player: Player, currentGraceId: string): Promise<vo
 
   switch (res.selection) {
     case 0:
-      openGachaMenu(player);
+      if (insideRoundtable) {
+        returnFromRoundtable(player);
+      } else {
+        teleportToRoundtable(player);
+      }
       break;
     case 1:
-      await openLevelUpForm(player, currentGraceId);
+      openTalismanMenu(player);
       break;
     case 2:
-      await openFastTravelForm(player, currentGraceId);
+      openGachaMenu(player);
       break;
     case 3:
-      await upgradeFlaskFromGrace(player, currentGraceId);
+      await openLevelUpForm(player, currentGraceId);
       break;
     case 4:
-      await openRenameGraceForm(player, currentGraceId);
+      await openFastTravelForm(player, currentGraceId);
       break;
     case 5:
+      await upgradeFlaskFromGrace(player, currentGraceId);
+      break;
+    case 6:
+      await openRenameGraceForm(player, currentGraceId);
+      break;
+    case 7:
       giveInitialItemsIfMissing(player, true);
       player.playSound("random.orb", { pitch: 1.1, volume: 0.8 });
       player.sendMessage("§e初期アイテム（緋雫の聖杯瓶・祝福の導き）の不足分を再支給しました。");
@@ -417,6 +441,29 @@ export function tickGraceParticles(): void {
         });
       } catch {
         // 未ロードチャンク等は無視
+      }
+    }
+
+    if (isInsideRoundtable(player)) {
+      const rtKey = `minecraft:overworld:${ROUNDTABLE_CENTER.x},${ROUNDTABLE_CENTER.y + 1},${ROUNDTABLE_CENTER.z}`;
+      if (!spawnedKeys.has(rtKey)) {
+        try {
+          const rtBlock = player.dimension.getBlock({
+            x: ROUNDTABLE_CENTER.x,
+            y: ROUNDTABLE_CENTER.y + 1,
+            z: ROUNDTABLE_CENTER.z,
+          });
+          if (rtBlock && rtBlock.typeId === "elden:site_of_grace") {
+            spawnedKeys.add(rtKey);
+            player.dimension.spawnParticle("elden:grace_aura", {
+              x: ROUNDTABLE_CENTER.x + 0.5,
+              y: ROUNDTABLE_CENTER.y + 1.75,
+              z: ROUNDTABLE_CENTER.z + 0.5,
+            });
+          }
+        } catch {
+          // 無視
+        }
       }
     }
   }

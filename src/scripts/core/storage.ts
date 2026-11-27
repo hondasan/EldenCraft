@@ -166,3 +166,142 @@ export function getGachaPity(player: Player): number {
 export function setGachaPity(player: Player, pity: number): void {
   player.setDynamicProperty(KEY_GACHA_PITY, Math.max(0, Math.floor(pity)));
 }
+
+const KEY_LEARNED_INCANTATIONS = "elden:learned_incantations";
+const KEY_SELECTED_INCANTATION = "elden:selected_incantation";
+const KEY_OWNED_TALISMANS = "elden:owned_talismans";
+const KEY_EQUIPPED_TALISMANS = "elden:equipped_talismans";
+const KEY_OWNED_SPIRITS = "elden:owned_spirits";
+const KEY_SELECTED_SPIRIT = "elden:selected_spirit";
+const KEY_SPIRIT_LEVEL = "elden:spirit_level";
+const KEY_ROUNDTABLE_RETURN = "elden:roundtable_return";
+const KEY_NPC_FLAGS = "elden:npc_flags";
+const KEY_ROUNDTABLE_BUILT = "elden:roundtable_built";
+
+export interface ReturnLocationState {
+  dimensionId: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export function getLearnedIncantations(player: Player): string[] {
+  const defaults = ["lightning_spear", "blessing_of_erdtree"];
+  const parsed = parseJson<string[]>(player.getDynamicProperty(KEY_LEARNED_INCANTATIONS), defaults);
+  const list = Array.isArray(parsed) && parsed.length > 0 ? parsed : defaults;
+  for (const d of defaults) {
+    if (!list.includes(d)) list.push(d);
+  }
+  return list;
+}
+
+export function addLearnedIncantation(player: Player, incantationId: string): boolean {
+  const list = getLearnedIncantations(player);
+  if (list.includes(incantationId)) return false;
+  list.push(incantationId);
+  player.setDynamicProperty(KEY_LEARNED_INCANTATIONS, JSON.stringify(list));
+  return true;
+}
+
+export function getSelectedIncantation(player: Player): string {
+  const learned = getLearnedIncantations(player);
+  const raw = player.getDynamicProperty(KEY_SELECTED_INCANTATION);
+  if (typeof raw === "string" && learned.includes(raw)) return raw;
+  return learned[0];
+}
+
+export function setSelectedIncantation(player: Player, incantationId: string): void {
+  player.setDynamicProperty(KEY_SELECTED_INCANTATION, incantationId);
+}
+
+export function getOwnedTalismans(player: Player): string[] {
+  const parsed = parseJson<string[]>(player.getDynamicProperty(KEY_OWNED_TALISMANS), []);
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+export function addOwnedTalisman(player: Player, talismanId: string): boolean {
+  const list = getOwnedTalismans(player);
+  if (list.includes(talismanId)) return false;
+  list.push(talismanId);
+  player.setDynamicProperty(KEY_OWNED_TALISMANS, JSON.stringify(list));
+  return true;
+}
+
+export function getEquippedTalismans(player: Player): string[] {
+  const owned = getOwnedTalismans(player);
+  const parsed = parseJson<string[]>(player.getDynamicProperty(KEY_EQUIPPED_TALISMANS), []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter((id) => owned.includes(id)).slice(0, 4);
+}
+
+export function setEquippedTalismans(player: Player, ids: string[]): void {
+  const unique = Array.from(new Set(ids)).slice(0, 4);
+  player.setDynamicProperty(KEY_EQUIPPED_TALISMANS, JSON.stringify(unique));
+}
+
+export function getOwnedSpirits(player: Player): string[] {
+  const parsed = parseJson<string[]>(player.getDynamicProperty(KEY_OWNED_SPIRITS), ["wolves"]);
+  const list = Array.isArray(parsed) && parsed.length > 0 ? parsed : ["wolves"];
+  if (!list.includes("wolves")) list.unshift("wolves");
+  return list;
+}
+
+export function addOwnedSpirit(player: Player, spiritId: string): boolean {
+  const list = getOwnedSpirits(player);
+  if (list.includes(spiritId)) return false;
+  list.push(spiritId);
+  player.setDynamicProperty(KEY_OWNED_SPIRITS, JSON.stringify(list));
+  return true;
+}
+
+export function getSelectedSpirit(player: Player): string {
+  const owned = getOwnedSpirits(player);
+  const raw = player.getDynamicProperty(KEY_SELECTED_SPIRIT);
+  if (typeof raw === "string" && owned.includes(raw)) return raw;
+  return owned[0];
+}
+
+export function setSelectedSpirit(player: Player, spiritId: string): void {
+  player.setDynamicProperty(KEY_SELECTED_SPIRIT, spiritId);
+}
+
+export function getSpiritLevel(player: Player): number {
+  const raw = player.getDynamicProperty(KEY_SPIRIT_LEVEL);
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return Math.max(0, Math.min(5, Math.floor(raw)));
+  }
+  return 0;
+}
+
+export function setSpiritLevel(player: Player, level: number): void {
+  player.setDynamicProperty(KEY_SPIRIT_LEVEL, Math.max(0, Math.min(5, Math.floor(level))));
+}
+
+export function getRoundtableReturnLocation(player: Player): ReturnLocationState | null {
+  const parsed = parseJson<ReturnLocationState | null>(player.getDynamicProperty(KEY_ROUNDTABLE_RETURN), null);
+  if (!parsed || typeof parsed.x !== "number") return null;
+  return parsed;
+}
+
+export function setRoundtableReturnLocation(player: Player, loc: ReturnLocationState | null): void {
+  player.setDynamicProperty(KEY_ROUNDTABLE_RETURN, loc ? JSON.stringify(loc) : "");
+}
+
+export function getNpcFlags(player: Player): Record<string, boolean> {
+  const parsed = parseJson<Record<string, boolean>>(player.getDynamicProperty(KEY_NPC_FLAGS), {});
+  return parsed && typeof parsed === "object" ? parsed : {};
+}
+
+export function setNpcFlag(player: Player, flag: string, value = true): void {
+  const flags = getNpcFlags(player);
+  flags[flag] = value;
+  player.setDynamicProperty(KEY_NPC_FLAGS, JSON.stringify(flags));
+}
+
+export function isRoundtableBuilt(): boolean {
+  return world.getDynamicProperty(KEY_ROUNDTABLE_BUILT) === true;
+}
+
+export function setRoundtableBuilt(value = true): void {
+  world.setDynamicProperty(KEY_ROUNDTABLE_BUILT, value);
+}

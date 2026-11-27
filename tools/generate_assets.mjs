@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import { WEAPON_LIST } from "../src/definitions/weapons.ts";
 import { ARMOR_ITEM_LIST } from "../src/definitions/armors.ts";
 import { ELDEN_MOBS } from "../src/definitions/mobs.ts";
+import { TALISMAN_LIST } from "../src/definitions/talismans.ts";
+import { INCANTATION_SCROLLS } from "../src/definitions/incantations.ts";
+import { CONSUMABLE_RUNES, SPIRIT_ASH_LIST, ELDEN_NPCS } from "../src/definitions/items.ts";
 import {
   generatePackIcon,
   generateItemTextures,
@@ -34,7 +37,7 @@ export const BP_DATA_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e02";
 export const BP_SCRIPT_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e03";
 export const RP_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e11";
 export const RP_RES_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e12";
-export const PACK_VERSION = [3, 0, 0];
+export const PACK_VERSION = [4, 0, 0];
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -79,7 +82,7 @@ export function generateAllAssets() {
   ensureDir(BUILD_RP);
 
   // ==========================================
-  // 1. Manifests (v3.0.0)
+  // 1. Manifests (v4.0.0)
   // ==========================================
   writeJson(path.join(BUILD_BP, "manifest.json"), {
     format_version: 2,
@@ -134,9 +137,13 @@ export function generateAllAssets() {
   writeBin(path.join(BUILD_RP, "pack_icon.png"), iconPng);
 
   // ==========================================
-  // 2. BP Items (武器24種 + 防具24種 + コアアイテム5種)
+  // 2. BP Items (武器33種 + 防具44種 + コア・v4.0全アイテム)
   // ==========================================
   for (const w of WEAPON_LIST) {
+    const skillComponent =
+      w.id === "elden:golden_order_seal"
+        ? { "elden:incantation_seal": {} }
+        : { "elden:weapon_skill": {} };
     writeJson(path.join(BUILD_BP, "items", `${w.shortId}.json`), {
       format_version: "1.21.90",
       "minecraft:item": {
@@ -159,7 +166,7 @@ export function generateAllAssets() {
             value: 14,
             slot: "sword",
           },
-          "elden:weapon_skill": {},
+          ...skillComponent,
         },
       },
     });
@@ -299,6 +306,157 @@ export function generateAllAssets() {
       },
     },
   });
+
+  // === v4.0 新規アイテム ===
+  // 消費ルーン 4種
+  for (const r of CONSUMABLE_RUNES) {
+    writeJson(path.join(BUILD_BP, "items", `${r.shortId}.json`), {
+      format_version: "1.21.90",
+      "minecraft:item": {
+        description: {
+          identifier: r.itemId,
+          menu_category: { category: "items" },
+        },
+        components: {
+          "minecraft:display_name": { value: `item.${r.itemId}.name` },
+          "minecraft:icon": `elden_${r.shortId}`,
+          "minecraft:max_stack_size": 64,
+          "minecraft:glint": r.amount >= 5000,
+          "elden:consumable_rune": { amount: r.amount },
+        },
+      },
+    });
+  }
+
+  // 鍛石
+  writeJson(path.join(BUILD_BP, "items", "smithing_stone.json"), {
+    format_version: "1.21.90",
+    "minecraft:item": {
+      description: {
+        identifier: "elden:smithing_stone",
+        menu_category: { category: "items" },
+      },
+      components: {
+        "minecraft:display_name": { value: "item.elden:smithing_stone.name" },
+        "minecraft:icon": "elden_smithing_stone",
+        "minecraft:max_stack_size": 64,
+      },
+    },
+  });
+
+  // 霊馬の指笛
+  writeJson(path.join(BUILD_BP, "items", "torrent_whistle.json"), {
+    format_version: "1.21.90",
+    "minecraft:item": {
+      description: {
+        identifier: "elden:torrent_whistle",
+        menu_category: { category: "equipment" },
+      },
+      components: {
+        "minecraft:display_name": { value: "item.elden:torrent_whistle.name" },
+        "minecraft:icon": "elden_torrent_whistle",
+        "minecraft:max_stack_size": 1,
+        "minecraft:glint": true,
+        "elden:torrent_whistle": {},
+      },
+    },
+  });
+
+  // 霊呼びの鈴
+  writeJson(path.join(BUILD_BP, "items", "spirit_bell.json"), {
+    format_version: "1.21.90",
+    "minecraft:item": {
+      description: {
+        identifier: "elden:spirit_bell",
+        menu_category: { category: "equipment" },
+      },
+      components: {
+        "minecraft:display_name": { value: "item.elden:spirit_bell.name" },
+        "minecraft:icon": "elden_spirit_bell",
+        "minecraft:max_stack_size": 1,
+        "minecraft:glint": true,
+        "elden:spirit_bell": {},
+      },
+    },
+  });
+
+  // タリスマンポーチ
+  writeJson(path.join(BUILD_BP, "items", "talisman_pouch.json"), {
+    format_version: "1.21.90",
+    "minecraft:item": {
+      description: {
+        identifier: "elden:talisman_pouch",
+        menu_category: { category: "equipment" },
+      },
+      components: {
+        "minecraft:display_name": { value: "item.elden:talisman_pouch.name" },
+        "minecraft:icon": "elden_talisman_pouch",
+        "minecraft:max_stack_size": 1,
+        "minecraft:glint": true,
+        "elden:talisman_pouch": {},
+      },
+    },
+  });
+
+  // タリスマン 10種
+  for (const t of TALISMAN_LIST) {
+    writeJson(path.join(BUILD_BP, "items", `${t.shortId}.json`), {
+      format_version: "1.21.90",
+      "minecraft:item": {
+        description: {
+          identifier: t.itemId,
+          menu_category: { category: "items" },
+        },
+        components: {
+          "minecraft:display_name": { value: `item.${t.itemId}.name` },
+          "minecraft:icon": `elden_${t.shortId}`,
+          "minecraft:max_stack_size": 1,
+          "minecraft:glint": t.rarity === 5,
+          "elden:talisman_item": { talisman_id: t.id },
+        },
+      },
+    });
+  }
+
+  // 祈祷書 6種
+  for (const s of INCANTATION_SCROLLS) {
+    writeJson(path.join(BUILD_BP, "items", `${s.shortId}.json`), {
+      format_version: "1.21.90",
+      "minecraft:item": {
+        description: {
+          identifier: s.itemId,
+          menu_category: { category: "items" },
+        },
+        components: {
+          "minecraft:display_name": { value: `item.${s.itemId}.name` },
+          "minecraft:icon": `elden_${s.shortId}`,
+          "minecraft:max_stack_size": 16,
+          "minecraft:glint": true,
+          "elden:incantation_scroll": { incantation_id: s.incantationId },
+        },
+      },
+    });
+  }
+
+  // 遺灰 3種
+  for (const a of SPIRIT_ASH_LIST) {
+    writeJson(path.join(BUILD_BP, "items", `${a.shortId}.json`), {
+      format_version: "1.21.90",
+      "minecraft:item": {
+        description: {
+          identifier: a.itemId,
+          menu_category: { category: "items" },
+        },
+        components: {
+          "minecraft:display_name": { value: `item.${a.itemId}.name` },
+          "minecraft:icon": `elden_${a.shortId}`,
+          "minecraft:max_stack_size": 1,
+          "minecraft:glint": true,
+          "elden:spirit_ash_item": { spirit_id: a.id },
+        },
+      },
+    });
+  }
 
   // 拠点用祝福クラフトレシピ
   writeJson(path.join(BUILD_BP, "recipes", "site_of_grace_item.json"), {
@@ -490,7 +648,149 @@ export function generateAllAssets() {
     },
   });
 
-  // 雑魚 9 種の自然スポーンルール
+  // === v4.0 NPC 8体 ===
+  for (const npc of ELDEN_NPCS) {
+    const isJar = npc.shortId === "npc_alexander";
+    writeJson(path.join(BUILD_BP, "entities", `${npc.shortId}.json`), {
+      format_version: "1.21.0",
+      "minecraft:entity": {
+        description: {
+          identifier: npc.id,
+          is_spawnable: true,
+          is_summonable: true,
+          is_experimental: false,
+        },
+        components: {
+          "minecraft:type_family": { family: ["elden_npc", "npc"] },
+          "minecraft:health": { value: 9999, max: 9999 },
+          "minecraft:damage_sensor": {
+            triggers: { cause: "all", deals_damage: "no" },
+          },
+          "minecraft:collision_box": isJar
+            ? { width: 1.0, height: 1.7 }
+            : { width: 0.7, height: 1.95 },
+          "minecraft:physics": {},
+          "minecraft:pushable": { is_pushable: false, is_pushable_by_piston: false },
+          "minecraft:knockback_resistance": { value: 1.0 },
+          "minecraft:hurt_on_condition": {
+            damage_conditions: [
+              { filters: { test: "in_lava", subject: "self", value: true }, cause: "lava", damage_per_tick: 0 },
+            ],
+          },
+          "minecraft:persistent": {},
+          "minecraft:nameable": { always_show: true },
+          "minecraft:behavior.look_at_player": { priority: 1, look_distance: 8 },
+        },
+      },
+    });
+  }
+
+  // === v4.0 霊体 3種 ===
+  for (const spirit of SPIRIT_ASH_LIST) {
+    const isWolf = spirit.id === "wolves";
+    writeJson(path.join(BUILD_BP, "entities", `${spirit.entityShortId}.json`), {
+      format_version: "1.21.0",
+      "minecraft:entity": {
+        description: {
+          identifier: spirit.entityId,
+          is_spawnable: true,
+          is_summonable: true,
+          is_experimental: false,
+        },
+        components: {
+          "minecraft:type_family": { family: ["elden_spirit", "mob"] },
+          "minecraft:health": { value: spirit.baseHp, max: spirit.baseHp },
+          "minecraft:collision_box": isWolf
+            ? { width: 0.7, height: 0.9 }
+            : { width: 0.72, height: 2.05 },
+          "minecraft:movement": { value: isWolf ? 0.36 : spirit.id === "tiche" ? 0.35 : 0.29 },
+          "minecraft:navigation.walk": { can_path_over_water: true, avoid_water: false },
+          "minecraft:movement.basic": {},
+          "minecraft:jump.static": {},
+          "minecraft:can_climb": {},
+          "minecraft:attack": { damage: spirit.baseDamage },
+          "minecraft:follow_range": { value: 32, max: 40 },
+          "minecraft:physics": {},
+          "minecraft:pushable": { is_pushable: true, is_pushable_by_piston: true },
+          "minecraft:knockback_resistance": { value: 0.35 },
+          "minecraft:hurt_on_condition": {
+            damage_conditions: [
+              { filters: { test: "in_lava", subject: "self", value: true }, cause: "lava", damage_per_tick: 0 },
+            ],
+          },
+          "minecraft:behavior.float": { priority: 0 },
+          "minecraft:behavior.nearest_attackable_target": {
+            priority: 1,
+            must_see: false,
+            reselect_targets: true,
+            entity_types: [
+              {
+                filters: {
+                  all_of: [
+                    { test: "is_family", subject: "other", value: "monster" },
+                    { test: "is_family", subject: "other", operator: "!=", value: "player" },
+                    { test: "is_family", subject: "other", operator: "!=", value: "elden_spirit" },
+                  ],
+                },
+                max_dist: 24,
+              },
+            ],
+          },
+          "minecraft:behavior.melee_attack": {
+            priority: 2,
+            speed_multiplier: 1.2,
+            track_target: true,
+          },
+          "minecraft:behavior.random_stroll": { priority: 5, speed_multiplier: 0.7 },
+          "minecraft:behavior.look_at_player": { priority: 6, look_distance: 10 },
+          "minecraft:nameable": {},
+        },
+      },
+    });
+  }
+
+  // === v4.0 霊馬トレント ===
+  writeJson(path.join(BUILD_BP, "entities", "torrent.json"), {
+    format_version: "1.21.0",
+    "minecraft:entity": {
+      description: {
+        identifier: "elden:torrent",
+        is_spawnable: true,
+        is_summonable: true,
+        is_experimental: false,
+      },
+      components: {
+        "minecraft:type_family": { family: ["elden_torrent", "horse"] },
+        "minecraft:health": { value: 120, max: 120 },
+        "minecraft:collision_box": { width: 1.3, height: 1.6 },
+        "minecraft:physics": {},
+        "minecraft:pushable": { is_pushable: true, is_pushable_by_piston: true },
+        "minecraft:movement": { value: 0.42 },
+        "minecraft:movement.basic": {},
+        "minecraft:navigation.walk": { can_path_over_water: true, avoid_water: false },
+        "minecraft:jump.static": {},
+        "minecraft:is_tamed": {},
+        "minecraft:is_saddled": {},
+        "minecraft:input_ground_controlled": {},
+        "minecraft:horse.jump_strength": { value: 0.9 },
+        "minecraft:can_power_jump": {},
+        "minecraft:rideable": {
+          seat_count: 1,
+          family_types: ["player"],
+          interact_text: "action.interact.ride.horse",
+          seats: { position: [0.0, 1.15, -0.1] },
+        },
+        "minecraft:damage_sensor": {
+          triggers: [{ cause: "fall", damage_multiplier: 0.1 }],
+        },
+        "minecraft:behavior.float": { priority: 0 },
+        "minecraft:behavior.look_at_player": { priority: 3, look_distance: 8 },
+        "minecraft:nameable": {},
+      },
+    },
+  });
+
+  // 雑魚 15 種の自然スポーンルール
   const spawnSpecs = [
     {
       id: "elden:banished_knight",
@@ -573,6 +873,60 @@ export function generateAllAssets() {
         { test: "has_biome_tag", operator: "==", value: "plains" },
       ],
     },
+    {
+      id: "elden:godskin_apostle",
+      file: "godskin_apostle.json",
+      weight: 6,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "savanna" },
+        { test: "has_biome_tag", operator: "==", value: "desert" },
+      ],
+    },
+    {
+      id: "elden:nights_cavalry",
+      file: "nights_cavalry.json",
+      weight: 7,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "plains" },
+        { test: "has_biome_tag", operator: "==", value: "forest" },
+      ],
+    },
+    {
+      id: "elden:troll",
+      file: "troll.json",
+      weight: 8,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "taiga" },
+        { test: "has_biome_tag", operator: "==", value: "extreme_hills" },
+      ],
+    },
+    {
+      id: "elden:sanguine_noble",
+      file: "sanguine_noble.json",
+      weight: 9,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "swamp" },
+        { test: "has_biome_tag", operator: "==", value: "roofed" },
+      ],
+    },
+    {
+      id: "elden:imp",
+      file: "imp.json",
+      weight: 15,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "forest" },
+        { test: "has_biome_tag", operator: "==", value: "taiga" },
+      ],
+    },
+    {
+      id: "elden:kindred_of_rot",
+      file: "kindred_of_rot.json",
+      weight: 11,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "swamp" },
+        { test: "has_biome_tag", operator: "==", value: "mangrove_swamp" },
+      ],
+    },
   ];
 
   for (const sp of spawnSpecs) {
@@ -629,12 +983,28 @@ export function generateAllAssets() {
     elden_golden_seed: { textures: "textures/items/golden_seed" },
     elden_site_of_grace_item: { textures: "textures/items/site_of_grace_item" },
     elden_remembrance: { textures: "textures/items/elden_remembrance" },
+    elden_smithing_stone: { textures: "textures/items/smithing_stone" },
+    elden_torrent_whistle: { textures: "textures/items/torrent_whistle" },
+    elden_spirit_bell: { textures: "textures/items/spirit_bell" },
+    elden_talisman_pouch: { textures: "textures/items/talisman_pouch" },
   };
   for (const w of WEAPON_LIST) {
     itemTextureData[`elden_${w.shortId}`] = { textures: `textures/items/${w.shortId}` };
   }
   for (const armor of ARMOR_ITEM_LIST) {
     itemTextureData[`elden_${armor.shortId}`] = { textures: `textures/items/${armor.shortId}` };
+  }
+  for (const r of CONSUMABLE_RUNES) {
+    itemTextureData[`elden_${r.shortId}`] = { textures: `textures/items/${r.shortId}` };
+  }
+  for (const t of TALISMAN_LIST) {
+    itemTextureData[`elden_${t.shortId}`] = { textures: `textures/items/${t.shortId}` };
+  }
+  for (const s of INCANTATION_SCROLLS) {
+    itemTextureData[`elden_${s.shortId}`] = { textures: `textures/items/${s.shortId}` };
+  }
+  for (const a of SPIRIT_ASH_LIST) {
+    itemTextureData[`elden_${a.shortId}`] = { textures: `textures/items/${a.shortId}` };
   }
   writeJson(path.join(BUILD_RP, "textures", "item_texture.json"), {
     resource_pack_name: "elden_craft",
@@ -755,7 +1125,7 @@ export function generateAllAssets() {
     });
   }
 
-  // RP Entities (雑魚9種 + ボス9体 + 落とし物)
+  // RP Entities (雑魚15種 + ボス9体 + NPC8体 + 霊体3種 + トレント + 落とし物)
   const eggColorMap = {
     banished_knight: { base: "#5e6773", overlay: "#c8b688" },
     omenkiller: { base: "#362621", overlay: "#b85024" },
@@ -766,6 +1136,12 @@ export function generateAllAssets() {
     glintstone_sorcerer: { base: "#1d274d", overlay: "#4de8ff" },
     black_knife_assassin: { base: "#1f222b", overlay: "#ff3333" },
     living_jar: { base: "#8c5e3c", overlay: "#b01f26" },
+    godskin_apostle: { base: "#d9c8b4", overlay: "#141418" },
+    nights_cavalry: { base: "#14161c", overlay: "#596070" },
+    troll: { base: "#5c524a", overlay: "#ff9922" },
+    sanguine_noble: { base: "#7a101b", overlay: "#d9a941" },
+    imp: { base: "#69706a", overlay: "#75ffaa" },
+    kindred_of_rot: { base: "#c4b6a1", overlay: "#d95e42" },
     tree_sentinel: { base: "#b58b2c", overlay: "#fff0a8" },
     margit: { base: "#5c4f44", overlay: "#f2c44e" },
     radahn: { base: "#2e262e", overlay: "#d92121" },
@@ -780,7 +1156,10 @@ export function generateAllAssets() {
   for (const mob of Object.values(ELDEN_MOBS)) {
     const isBeast = mob.shortId === "elden_beast";
     const isPlacidusax = mob.shortId === "placidusax";
-    const isQuadruped = mob.shortId === "tree_sentinel" || mob.shortId === "radahn";
+    const isQuadruped =
+      mob.shortId === "tree_sentinel" ||
+      mob.shortId === "radahn" ||
+      mob.shortId === "nights_cavalry";
     const isWinged = mob.shortId === "mohg" || mob.shortId === "malenia";
     const eggColors = eggColorMap[mob.shortId] ?? { base: "#444444", overlay: "#d4a848" };
     const anims = isBeast
@@ -858,7 +1237,90 @@ export function generateAllAssets() {
     },
   });
 
-  // Particles (31種)
+  // RP Entities: NPC 8体
+  const npcEggColors = {
+    npc_melina: { base: "#4a362c", overlay: "#d9b45a" },
+    npc_hewg: { base: "#5c4433", overlay: "#9e8268" },
+    npc_roderika: { base: "#9e222b", overlay: "#f2d06b" },
+    npc_twin_maidens: { base: "#2b252c", overlay: "#d9b44a" },
+    npc_gideon: { base: "#3a3e47", overlay: "#c9b478" },
+    npc_ranni: { base: "#e6eff8", overlay: "#7ce8ff" },
+    npc_alexander: { base: "#9c6b46", overlay: "#b5212b" },
+    npc_kale: { base: "#9e242a", overlay: "#e6d8c3" },
+  };
+  for (const npc of ELDEN_NPCS) {
+    const ec = npcEggColors[npc.shortId] ?? { base: "#555555", overlay: "#d9b44a" };
+    writeJson(path.join(BUILD_RP, "entity", `${npc.shortId}.entity.json`), {
+      format_version: "1.10.0",
+      "minecraft:client_entity": {
+        description: {
+          identifier: npc.id,
+          materials: { default: "entity_alphatest" },
+          textures: { default: `textures/entity/${npc.shortId}` },
+          geometry: { default: `geometry.elden_${npc.shortId}` },
+          animations: {
+            walk: "animation.elden_mob.walk",
+            attack: "animation.elden_mob.attack",
+            move: "controller.animation.elden_mob.move",
+          },
+          scripts: { animate: ["move"] },
+          render_controllers: ["controller.render.elden_entity"],
+          spawn_egg: { base_color: ec.base, overlay_color: ec.overlay },
+        },
+      },
+    });
+  }
+
+  // RP Entities: 霊体 3種 (entity_emissive)
+  for (const spirit of SPIRIT_ASH_LIST) {
+    const isWolf = spirit.id === "wolves";
+    writeJson(path.join(BUILD_RP, "entity", `${spirit.entityShortId}.entity.json`), {
+      format_version: "1.10.0",
+      "minecraft:client_entity": {
+        description: {
+          identifier: spirit.entityId,
+          materials: { default: "entity_emissive" },
+          textures: { default: `textures/entity/${spirit.entityShortId}` },
+          geometry: { default: `geometry.elden_${spirit.entityShortId}` },
+          animations: isWolf
+            ? {
+                walk: "animation.elden_quadruped.walk",
+                move: "controller.animation.elden_quadruped.move",
+              }
+            : {
+                walk: "animation.elden_mob.walk",
+                attack: "animation.elden_mob.attack",
+                move: "controller.animation.elden_mob.move",
+              },
+          scripts: { animate: ["move"] },
+          render_controllers: ["controller.render.elden_entity"],
+          spawn_egg: { base_color: "#4d88a8", overlay_color: "#c8f4ff" },
+        },
+      },
+    });
+  }
+
+  // RP Entity: 霊馬トレント
+  writeJson(path.join(BUILD_RP, "entity", "torrent.entity.json"), {
+    format_version: "1.10.0",
+    "minecraft:client_entity": {
+      description: {
+        identifier: "elden:torrent",
+        materials: { default: "entity_alphatest" },
+        textures: { default: "textures/entity/torrent" },
+        geometry: { default: "geometry.elden_torrent" },
+        animations: {
+          walk: "animation.elden_quadruped.walk",
+          move: "controller.animation.elden_quadruped.move",
+        },
+        scripts: { animate: ["move"] },
+        render_controllers: ["controller.render.elden_entity"],
+        spawn_egg: { base_color: "#4a382c", overlay_color: "#8ceeff" },
+      },
+    },
+  });
+
+  // Particles (37種)
   for (const [name, p] of Object.entries(buildAllParticles())) {
     writeJson(path.join(BUILD_RP, "particles", name), p);
   }
@@ -874,13 +1336,17 @@ export function generateAllAssets() {
   // 6. Localization (ja_JP & en_US)
   // ==========================================
   const jaLines = [
-    "pack.name=Elden Craft v3.0 - 狭間の地アドオン",
-    "pack.description=全24種の3D武器・防具6シリーズ・9種雑魚＆9大ボス・致命の一撃・ルーンガチャ・遺跡探索を追加する統合版アドオン",
+    "pack.name=Elden Craft v4.0 - 狭間の地アドオン",
+    "pack.description=全33種の3D武器・防具11シリーズ・15種雑魚＆9大ボス・8体のNPC・祈祷・タリスマン・遺灰・霊馬トレント＆円卓を追加する統合版アドオン",
     "item.elden:flask_crimson.name=§c緋雫の聖杯瓶",
     "item.elden:grace_guidance.name=§e祝福の導き",
     "item.elden:golden_seed.name=§6黄金の種子",
     "item.elden:site_of_grace_item.name=§e祝福の火種（設置用）",
     "item.elden:elden_remembrance.name=§6エルデの追憶",
+    "item.elden:smithing_stone.name=§7鍛石",
+    "item.elden:torrent_whistle.name=§b霊馬の指笛",
+    "item.elden:spirit_bell.name=§b霊呼びの鈴",
+    "item.elden:talisman_pouch.name=§dタリスマンポーチ",
     "tile.elden:site_of_grace.name=§e祝福",
     "tile.elden:altar_tree_sentinel.name=§6黄金樹の騎士の召喚台座",
     "tile.elden:altar_margit.name=§6忌み鬼の召喚台座",
@@ -892,15 +1358,20 @@ export function generateAllAssets() {
     "tile.elden:altar_malenia.name=§c腐敗の女神の召喚台座",
     "tile.elden:altar_elden_beast.name=§e黄金律の召喚台座",
     "entity.elden:lost_runes.name=§e落としたルーン",
+    "entity.elden:torrent.name=§b霊馬トレント",
   ];
   const enLines = [
-    "pack.name=Elden Craft v3.0 Addon",
-    "pack.description=Elden Ring inspired combat, 24 3D weapons, 6 armor sets, 9 mobs, 9 bosses, critical strikes, rune gacha, and ruins for Bedrock Edition.",
+    "pack.name=Elden Craft v4.0 Addon",
+    "pack.description=Elden Ring inspired combat, 33 3D weapons, 11 armor sets, 15 mobs, 9 bosses, 8 NPCs, incantations, talismans, spirit ashes, Torrent, and Roundtable Hold for Bedrock Edition.",
     "item.elden:flask_crimson.name=§cFlask of Crimson Tears",
     "item.elden:grace_guidance.name=§eGuidance of Grace",
     "item.elden:golden_seed.name=§6Golden Seed",
     "item.elden:site_of_grace_item.name=§eSite of Grace",
     "item.elden:elden_remembrance.name=§6Elden Remembrance",
+    "item.elden:smithing_stone.name=§7Smithing Stone",
+    "item.elden:torrent_whistle.name=§bSpectral Steed Whistle",
+    "item.elden:spirit_bell.name=§bSpirit Calling Bell",
+    "item.elden:talisman_pouch.name=§dTalisman Pouch",
     "tile.elden:site_of_grace.name=§eSite of Grace",
     "tile.elden:altar_tree_sentinel.name=§6Altar of the Tree Sentinel",
     "tile.elden:altar_margit.name=§6Altar of the Fell Omen",
@@ -912,6 +1383,7 @@ export function generateAllAssets() {
     "tile.elden:altar_malenia.name=§cAltar of the Blade of Miquella",
     "tile.elden:altar_elden_beast.name=§eAltar of the Golden Order",
     "entity.elden:lost_runes.name=§eLost Runes",
+    "entity.elden:torrent.name=§bTorrent, Spectral Steed",
   ];
 
   for (const w of WEAPON_LIST) {
@@ -924,9 +1396,32 @@ export function generateAllAssets() {
     jaLines.push(`item.${armor.id}.name=${color}${armor.nameJa}`);
     enLines.push(`item.${armor.id}.name=${color}${armor.nameEn}`);
   }
+  for (const r of CONSUMABLE_RUNES) {
+    jaLines.push(`item.${r.itemId}.name=§e${r.nameJa}`);
+    enLines.push(`item.${r.itemId}.name=§e${r.nameEn}`);
+  }
+  for (const t of TALISMAN_LIST) {
+    const color = t.rarity === 5 ? "§6" : "§d";
+    jaLines.push(`item.${t.itemId}.name=${color}${t.nameJa}`);
+    enLines.push(`item.${t.itemId}.name=${color}${t.nameEn}`);
+  }
+  for (const s of INCANTATION_SCROLLS) {
+    jaLines.push(`item.${s.itemId}.name=§e${s.nameJa}`);
+    enLines.push(`item.${s.itemId}.name=§e${s.nameEn}`);
+  }
+  for (const a of SPIRIT_ASH_LIST) {
+    jaLines.push(`item.${a.itemId}.name=§b${a.nameJa}`);
+    enLines.push(`item.${a.itemId}.name=§b${a.nameEn}`);
+    jaLines.push(`entity.${a.entityId}.name=§b${a.nameJa}（霊体）`);
+    enLines.push(`entity.${a.entityId}.name=§b${a.nameEn}`);
+  }
   for (const mob of Object.values(ELDEN_MOBS)) {
     jaLines.push(`entity.${mob.id}.name=${mob.nameJa}`);
     enLines.push(`entity.${mob.id}.name=${mob.nameEn}`);
+  }
+  for (const npc of ELDEN_NPCS) {
+    jaLines.push(`entity.${npc.id}.name=§e${npc.nameJa}`);
+    enLines.push(`entity.${npc.id}.name=§e${npc.nameEn}`);
   }
 
   writeText(path.join(BUILD_RP, "texts", "ja_JP.lang"), jaLines.join("\n") + "\n");

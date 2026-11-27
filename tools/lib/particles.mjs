@@ -1,7 +1,7 @@
 import { Canvas } from "./png.mjs";
 
 // ==========================================
-// 1. 64x64 透過パーティクル用 PNG 15種生成
+// 1. 64x64 透過パーティクル用 PNG 21種生成
 // ==========================================
 export function generateParticleTextures() {
   const out = {};
@@ -266,11 +266,130 @@ export function generateParticleTextures() {
     out["earthshaker_wave.png"] = cv.toPngBuffer();
   }
 
+  // 16. black_flame.png: 神肌の白黒・黒炎
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 34, 28, [235, 240, 250, 120]);
+    for (let y = 8; y <= 54; y++) {
+      const t = (y - 8) / 46;
+      const halfW = Math.sin(t * Math.PI) * 16 + Math.sin(t * Math.PI * 3.5) * 3;
+      const sway = Math.sin(t * Math.PI * 2.2) * 4;
+      for (let x = Math.round(32 + sway - halfW); x <= Math.round(32 + sway + halfW); x++) {
+        const dist = Math.abs(x - (32 + sway)) / Math.max(1, halfW);
+        const col =
+          dist < 0.36
+            ? [12, 12, 16, 250]
+            : dist < 0.72
+              ? [240, 244, 255, 240]
+              : [42, 42, 52, 185];
+        cv.setPixel(x, y, col);
+      }
+    }
+    cv.fillCircle(32, 38, 4.5, [8, 8, 12, 255]);
+    out["black_flame.png"] = cv.toPngBuffer();
+  }
+
+  // 17. frenzied_flame.png: 狂い火の黄金橙炎
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 34, 28, [255, 165, 20, 155]);
+    for (let y = 8; y <= 55; y++) {
+      const t = (y - 8) / 47;
+      const halfW = Math.sin(t * Math.PI) * 15 + Math.cos(t * Math.PI * 4) * 3;
+      const sway = Math.cos(t * Math.PI * 2.5) * 4;
+      for (let x = Math.round(32 + sway - halfW); x <= Math.round(32 + sway + halfW); x++) {
+        const dist = Math.abs(x - (32 + sway)) / Math.max(1, halfW);
+        const col =
+          dist < 0.4
+            ? [255, 245, 140, 250]
+            : dist < 0.75
+              ? [255, 150, 20, 230]
+              : [195, 45, 12, 185];
+        cv.setPixel(x, y, col);
+      }
+    }
+    cv.drawCircleRing(32, 36, 13, 2, [255, 230, 90, 215]);
+    out["frenzied_flame.png"] = cv.toPngBuffer();
+  }
+
+  // 18. golden_discus.png: 光輪の黄金リング
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 29, [255, 225, 95, 135]);
+    cv.drawCircleRing(32, 32, 22, 4.5, [255, 215, 65, 235]);
+    cv.drawCircleRing(32, 32, 22, 2.0, [255, 255, 225, 255]);
+    cv.drawCircleRing(32, 32, 12, 1.5, [255, 235, 130, 215]);
+    cv.drawLine(8, 32, 56, 32, [255, 245, 185, 185], 1.5);
+    cv.drawLine(32, 8, 32, 56, [255, 245, 185, 185], 1.5);
+    out["golden_discus.png"] = cv.toPngBuffer();
+  }
+
+  // 19. lightning_spear.png: 黄金の雷槍
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 26, [255, 220, 85, 145]);
+    const segs = [
+      [10, 54, 24, 38],
+      [24, 38, 30, 32],
+      [30, 32, 40, 22],
+      [40, 22, 54, 10],
+      [24, 38, 16, 28],
+      [40, 22, 50, 28],
+    ];
+    for (const [x0, y0, x1, y1] of segs) {
+      cv.drawLine(x0, y0, x1, y1, [255, 195, 45, 190], 5);
+      cv.drawLine(x0, y0, x1, y1, [255, 245, 175, 240], 2.5);
+      cv.drawLine(x0, y0, x1, y1, [255, 255, 255, 255], 1);
+    }
+    cv.fillCircle(53, 11, 3.5, [255, 255, 245, 255]);
+    out["lightning_spear.png"] = cv.toPngBuffer();
+  }
+
+  // 20. spirit_summon.png: 青白い霊体召喚陣
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 29, [110, 225, 255, 150]);
+    cv.drawCircleRing(32, 32, 23, 2.5, [145, 235, 255, 235]);
+    cv.drawCircleRing(32, 32, 14, 1.8, [225, 252, 255, 230]);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      cv.fillCircle(32 + Math.cos(a) * 23, 32 + Math.sin(a) * 23, 2.2, [245, 255, 255, 245]);
+      cv.drawLine(
+        32 + Math.cos(a) * 8,
+        32 + Math.sin(a) * 8,
+        32 + Math.cos(a) * 20,
+        32 + Math.sin(a) * 20,
+        [185, 245, 255, 200],
+        1.5
+      );
+    }
+    cv.fillCircle(32, 32, 4.5, [255, 255, 255, 255]);
+    out["spirit_summon.png"] = cv.toPngBuffer();
+  }
+
+  // 21. rune_shatter.png: 黄金ルーン砕散光
+  {
+    const cv = new Canvas(64, 64);
+    cv.drawGlow(32, 32, 28, [255, 215, 75, 155]);
+    cv.drawCircleRing(32, 32, 18, 2.5, [255, 225, 105, 230]);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const sx = 32 + Math.cos(a) * 9;
+      const sy = 32 + Math.sin(a) * 9;
+      const ex = 32 + Math.cos(a) * (24 + (i % 2) * 5);
+      const ey = 32 + Math.sin(a) * (24 + (i % 2) * 5);
+      cv.drawLine(sx, sy, ex, ey, [255, 245, 170, 235], 2);
+      cv.fillCircle(ex, ey, 1.8, [255, 255, 235, 255]);
+    }
+    cv.fillCircle(32, 32, 5.5, [255, 255, 240, 255]);
+    out["rune_shatter.png"] = cv.toPngBuffer();
+  }
+
   return out;
 }
 
 // ==========================================
-// 2. パーティクル定義生成（既存24種 + 新規7種 = 計31種）
+// 2. パーティクル定義生成（既存31種 + 新規6種 = 計37種）
 // ==========================================
 function makeParticle({
   identifier,
@@ -776,6 +895,78 @@ export function buildAllParticles() {
       endColor: [0.55, 0.35, 0.14, 0.0],
       speed: 1.5,
       radius: 0.55,
+    }),
+
+    // === v4.0 新規 6 種（計37種・専用 64x64 透過 PNG 使用） ===
+    "black_flame.particle.json": makeCustomParticle({
+      identifier: "elden:black_flame",
+      texName: "black_flame",
+      onceAmount: 5,
+      lifetime: 0.55,
+      size: [1.6, 1.6],
+      color: [1.0, 1.0, 1.0, 1.0],
+      endColor: [0.25, 0.25, 0.3, 0.0],
+      speed: 0.95,
+      gravity: [0, 0.9, 0],
+      radius: 0.35,
+    }),
+    "frenzied_flame.particle.json": makeCustomParticle({
+      identifier: "elden:frenzied_flame",
+      texName: "frenzied_flame",
+      onceAmount: 6,
+      lifetime: 0.55,
+      size: [1.85, 1.85],
+      color: [1.0, 0.9, 0.35, 1.0],
+      endColor: [0.95, 0.35, 0.05, 0.0],
+      speed: 1.2,
+      gravity: [0, 0.8, 0],
+      radius: 0.45,
+    }),
+    "golden_discus.particle.json": makeCustomParticle({
+      identifier: "elden:golden_discus",
+      texName: "golden_discus",
+      onceAmount: 3,
+      lifetime: 0.35,
+      size: [1.95, 1.95],
+      color: [1.0, 0.95, 0.55, 1.0],
+      endColor: [1.0, 0.78, 0.2, 0.0],
+      speed: 0.35,
+      radius: 0.2,
+    }),
+    "lightning_spear.particle.json": makeCustomParticle({
+      identifier: "elden:lightning_spear",
+      texName: "lightning_spear",
+      onceAmount: 4,
+      lifetime: 0.38,
+      size: [1.65, 1.65],
+      color: [1.0, 0.92, 0.45, 1.0],
+      endColor: [0.95, 0.65, 0.1, 0.0],
+      speed: 0.5,
+      radius: 0.3,
+    }),
+    "spirit_summon.particle.json": makeCustomParticle({
+      identifier: "elden:spirit_summon",
+      texName: "spirit_summon",
+      onceAmount: 6,
+      lifetime: 0.75,
+      size: [2.1, 2.1],
+      color: [0.7, 0.96, 1.0, 1.0],
+      endColor: [0.3, 0.68, 0.95, 0.0],
+      speed: 0.7,
+      gravity: [0, 0.6, 0],
+      radius: 0.6,
+    }),
+    "rune_shatter.particle.json": makeCustomParticle({
+      identifier: "elden:rune_shatter",
+      texName: "rune_shatter",
+      onceAmount: 6,
+      lifetime: 0.65,
+      size: [2.0, 2.0],
+      color: [1.0, 0.92, 0.42, 1.0],
+      endColor: [0.92, 0.65, 0.12, 0.0],
+      speed: 1.3,
+      gravity: [0, 0.7, 0],
+      radius: 0.4,
     }),
   };
 }

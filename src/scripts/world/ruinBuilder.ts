@@ -48,6 +48,7 @@ interface RuinBlueprint {
   placements: BlockPlacement[];
   chests: ChestPlacement[];
   guards: GuardSpawn[];
+  npcs?: GuardSpawn[];
 }
 
 function hashSeedKey(seed: number, key: string): number {
@@ -170,6 +171,19 @@ function pickWeightedLoot(poolSource: LootEntry[], rng: () => number, count: num
   return chosen;
 }
 
+const NON_EQUIPMENT_LOOT_IDS = new Set<string>([
+  "elden:golden_seed",
+  "elden:smithing_stone",
+  "elden:golden_rune_1",
+  "elden:golden_rune_5",
+  "elden:hero_rune",
+  "elden:lord_rune",
+  "elden:site_of_grace_item",
+  "minecraft:golden_apple",
+  "minecraft:enchanted_golden_apple",
+  "minecraft:diamond",
+]);
+
 function populateChest(
   dimension: Dimension,
   loc: { x: number; y: number; z: number },
@@ -177,8 +191,13 @@ function populateChest(
   rng: () => number
 ): void {
   try {
-    const chestBlock = dimension.getBlock(loc);
+    let chestBlock = dimension.getBlock(loc);
     if (!chestBlock) return;
+    if (chestBlock.typeId !== "minecraft:chest") {
+      dimension.setBlockType(loc, "minecraft:chest");
+      chestBlock = dimension.getBlock(loc);
+      if (!chestBlock) return;
+    }
     const invComp = chestBlock.getComponent("minecraft:inventory");
     const container = invComp?.container;
     if (!container) return;
@@ -188,10 +207,10 @@ function populateChest(
     const itemCount = chest.minItems + Math.floor(rng() * (span + 1));
     const entries = pickWeightedLoot(poolSource, rng, itemCount);
 
-    // 封牢「黄金の大宝箱」は高レア装備を1つ確定封入
+    // 封牢「黄金の大宝箱」は高レア装備・タリスマン・遺灰を1つ確定封入
     if (chest.guaranteeEquipment) {
-      const equipPool = poolSource.filter((e) => e.itemId !== "elden:golden_seed");
-      if (equipPool.length > 0 && !entries.some((e) => e.itemId !== "elden:golden_seed")) {
+      const equipPool = poolSource.filter((e) => !NON_EQUIPMENT_LOOT_IDS.has(e.itemId));
+      if (equipPool.length > 0 && !entries.some((e) => !NON_EQUIPMENT_LOOT_IDS.has(e.itemId))) {
         const guaranteed = pickWeightedLoot(equipPool, rng, 1)[0];
         if (guaranteed) {
           entries[0] = guaranteed;
@@ -208,7 +227,15 @@ function populateChest(
         slot = (slot + 1) % container.size;
       }
       usedSlots.add(slot);
-      container.setItem(slot, new ItemStack(entry.itemId, stackSize));
+      try {
+        container.setItem(slot, new ItemStack(entry.itemId, stackSize));
+      } catch {
+        try {
+          container.setItem(slot, new ItemStack(entry.itemId, 1));
+        } catch {
+          // 未登録アイテム等の場合はスキップして他の戦利品を封入継続
+        }
+      }
     }
   } catch {
     // チャンク境界やインベントリ取得失敗は無視
@@ -334,14 +361,20 @@ function buildSmallRuinBlueprint(rng: () => number): RuinBlueprint {
     });
   }
 
+  const npcs: GuardSpawn[] = [];
+  if (rng() < 0.3) {
+    npcs.push({ dx: -2, dy: 1, dz: -2, entityId: "elden:npc_alexander" });
+  }
+
   return {
     clearRadius: radius + 1,
     clearHeight: 7,
     foundationDepth: 4,
     foundationBlock: "minecraft:cobblestone",
     placements,
-    chests: [{ dx: 2, dy: 1, dz: 2, pool: "small", minItems: 2, maxItems: 4 }],
+    chests: [{ dx: 2, dy: 1, dz: 2, pool: "small", minItems: 3, maxItems: 5 }],
     guards,
+    npcs,
   };
 }
 
@@ -440,8 +473,9 @@ function buildErdtreeChurchBlueprint(): RuinBlueprint {
     foundationDepth: 4,
     foundationBlock: "minecraft:stone_bricks",
     placements,
-    chests: [{ dx: 2, dy: 2, dz: 5, pool: "church_tower", minItems: 2, maxItems: 4 }],
+    chests: [{ dx: 2, dy: 2, dz: 5, pool: "church_tower", minItems: 3, maxItems: 5 }],
     guards: [{ dx: 0, dy: 1, dz: 0, entityId: "elden:living_jar" }],
+    npcs: [{ dx: -3, dy: 1, dz: 2, entityId: "elden:npc_kale" }],
   };
 }
 
@@ -551,11 +585,12 @@ function buildSorcererTowerBlueprint(): RuinBlueprint {
     foundationDepth: 4,
     foundationBlock: "minecraft:cobbled_deepslate",
     placements,
-    chests: [{ dx: 0, dy: 11, dz: 0, pool: "church_tower", minItems: 3, maxItems: 4 }],
+    chests: [{ dx: 0, dy: 11, dz: 0, pool: "church_tower", minItems: 3, maxItems: 5 }],
     guards: [
       { dx: 0, dy: 1, dz: 2, entityId: "elden:glintstone_sorcerer" },
       { dx: 0, dy: 6, dz: 0, entityId: "elden:glintstone_sorcerer" },
     ],
+    npcs: [{ dx: 2, dy: 11, dz: 1, entityId: "elden:npc_ranni" }],
   };
 }
 
@@ -611,8 +646,8 @@ function buildEvergaolBlueprint(rng: () => number): RuinBlueprint {
         dy: 2,
         dz: 0,
         pool: "high_tier",
-        minItems: 3,
-        maxItems: 4,
+        minItems: 4,
+        maxItems: 5,
         guaranteeEquipment: true,
       },
     ],
@@ -1336,6 +1371,27 @@ function* buildRuinJob(dimension: Dimension, ruin: RuinLocation, seed: number): 
           y: baseY + guard.dy,
           z: ruin.z + guard.dz + 0.5,
         });
+      } catch {
+        // 無視
+      }
+    }
+
+    if (blueprint.npcs && blueprint.npcs.length > 0) {
+      const npc = blueprint.npcs[0];
+      const npcLoc = {
+        x: ruin.x + npc.dx + 0.5,
+        y: baseY + npc.dy,
+        z: ruin.z + npc.dz + 0.5,
+      };
+      try {
+        const existing = dimension.getEntities({
+          location: { x: ruin.x, y: baseY, z: ruin.z },
+          maxDistance: blueprint.clearRadius + 8,
+          type: npc.entityId,
+        });
+        if (existing.length === 0) {
+          dimension.spawnEntity(npc.entityId, npcLoc);
+        }
       } catch {
         // 無視
       }

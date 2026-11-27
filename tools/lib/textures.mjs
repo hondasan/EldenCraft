@@ -154,6 +154,26 @@ function drawArmorIcon64(slotKind, palette) {
           cv.fillRect(29, 7, 15, 7, mixColor(main, accent, 0.22));
           cv.drawLine(18, 38, 45, 38, trim, 2);
           cv.fillCircle(32, 30, 2.5, accent);
+        } else if (palette.isWhiteMask) {
+          // 白面（不気味な蒼白仮面＋黒フード）
+          cv.fillGradientRect(18, 16, 28, 32, C("#1b1a20"), C("#0c0b0f"));
+          cv.fillGradientRect(21, 18, 22, 26, C("#eef2f8"), C("#aeb6c4"));
+          cv.fillRect(24, 27, 5, 3, C("#15161c"));
+          cv.fillRect(35, 27, 5, 3, C("#15161c"));
+          cv.fillRect(26, 28, 2, 1, C("#ff4757"));
+          cv.fillRect(36, 28, 2, 1, C("#ff4757"));
+          cv.drawLine(32, 20, 32, 41, C("#8e96a6"), 1.5);
+          cv.drawLine(25, 36, 39, 36, C("#757e8c"), 1.5);
+          cv.fillCircle(26, 38, 1.5, C("#b51728"));
+        } else if (palette.isHood) {
+          // 黒き刃の頭巾＆半透明青銀ベール
+          cv.fillGradientRect(17, 15, 30, 34, light, dark);
+          cv.fillGradientRect(21, 22, 22, 20, C("#11141c"), C("#090b10"));
+          cv.fillRect(25, 30, 4, 2, accent);
+          cv.fillRect(35, 30, 4, 2, accent);
+          cv.drawLine(17, 25, 32, 14, trim, 2);
+          cv.drawLine(46, 25, 32, 14, trim, 2);
+          cv.drawLine(20, 46, 44, 46, trim, 2);
         } else {
           // 兜本体
           cv.fillGradientRect(18, 18, 28, 30, light, dark);
@@ -167,6 +187,10 @@ function drawArmorIcon64(slotKind, palette) {
           if (palette.plume === "white") {
             cv.drawLine(30, 14, 52, 34, C("#f2f6ff"), 5);
             cv.drawLine(32, 16, 48, 32, C("#cfd8e6"), 2);
+          } else if (palette.plume === "gold_crest") {
+            cv.fillRect(29, 10, 6, 9, trim);
+            cv.drawLine(32, 11, 53, 32, C("#f2f6ff"), 5);
+            cv.drawLine(33, 13, 49, 29, C("#ffffff"), 2);
           } else if (palette.plume === "red") {
             cv.drawLine(31, 10, 54, 34, C("#d92626"), 6);
             cv.drawLine(32, 12, 50, 31, C("#ff4d4d"), 2);
@@ -181,10 +205,20 @@ function drawArmorIcon64(slotKind, palette) {
             cv.drawLine(17, 20, 12, 8, trim, 3);
             cv.drawLine(46, 20, 51, 8, trim, 3);
             cv.drawLine(25, 42, 39, 42, trim, 2);
+          } else if (palette.plume === "wolf") {
+            cv.fillRect(24, 38, 16, 9, main);
+            cv.drawLine(18, 20, 14, 7, main, 3.5);
+            cv.drawLine(45, 20, 49, 7, main, 3.5);
+            cv.drawLine(26, 43, 38, 43, trim, 2);
           } else if (palette.plume === "horns") {
             cv.drawLine(18, 19, 12, 6, trim, 4);
             cv.drawLine(45, 19, 51, 6, trim, 4);
             cv.fillRect(30, 7, 4, 11, trim);
+          } else if (palette.plume === "bull_horns") {
+            cv.drawLine(18, 24, 8, 18, trim, 4);
+            cv.drawLine(8, 18, 14, 7, light, 3.5);
+            cv.drawLine(45, 24, 55, 18, trim, 4);
+            cv.drawLine(55, 18, 49, 7, light, 3.5);
           }
         }
       } else if (slotKind === "chestplate") {
@@ -721,6 +755,173 @@ export function generateItemTextures() {
     }
   );
 
+  // === v4.0 新規 9 武器 (64x64) ===
+  // (25) 黄金律の聖印
+  out["golden_order_seal.png"] = renderIcon64(
+    (bg) => bg.drawGlow(32, 32, 26, [255, 215, 80, 130]),
+    (cv) => {
+      cv.drawCircleRing(32, 32, 20, 3.5, C("#f2c244"));
+      cv.drawCircleRing(32, 32, 20, 1.5, C("#fff7bf"));
+      cv.drawLine(32, 10, 51, 44, C("#ffe384"), 2.5);
+      cv.drawLine(51, 44, 13, 44, C("#ffe384"), 2.5);
+      cv.drawLine(13, 44, 32, 10, C("#ffe384"), 2.5);
+      cv.drawLine(32, 54, 13, 20, C("#f5cf60"), 2.0);
+      cv.drawLine(13, 20, 51, 20, C("#f5cf60"), 2.0);
+      cv.drawLine(51, 20, 32, 54, C("#f5cf60"), 2.0);
+      cv.fillCircle(32, 32, 4.5, C("#ffffff"));
+    }
+  );
+
+  // (26) 巨人の砕き
+  out["giant_crusher.png"] = renderIcon64(
+    (bg) => bg.drawGlow(40, 22, 24, [180, 190, 210, 85]),
+    (cv) => {
+      cv.drawLine(8, 56, 42, 22, C("#3b302a"), 5);
+      cv.drawLine(9, 55, 41, 23, C("#6b5c52"), 2);
+      // 巨大石鉄槌頭
+      for (let x = 24; x <= 57; x++) {
+        for (let y = 7; y <= 38; y++) {
+          const u = (x - 40) * 0.707 - (y - 22) * 0.707;
+          const v = (x - 40) * 0.707 + (y - 22) * 0.707;
+          if (Math.abs(u) <= 13 && Math.abs(v) <= 9) {
+            const edge = Math.abs(u) >= 11 || Math.abs(v) >= 7.5;
+            cv.setPixel(x, y, edge ? C("#b8c2cf") : u < -3 ? C("#666e7a") : C("#444952"));
+          }
+        }
+      }
+      cv.drawLine(30, 16, 48, 30, C("#9ea8b8"), 2);
+    }
+  );
+
+  // (27) 黒き刃
+  out["black_knife.png"] = renderIcon64(
+    (bg) => bg.drawGlow(38, 26, 20, [225, 35, 35, 110]),
+    (cv) => {
+      drawSwordBlade64(cv, {
+        handleMain: C("#1b191f"),
+        handleTrim: C("#c99d3b"),
+        guardMain: C("#b88d32"),
+        guardAccent: C("#ffe48c"),
+        bladeDark: C("#17141a"),
+        bladeMid: C("#302a36"),
+        bladeEdge: C("#ff3b30"),
+        fullerColor: C("#ff2424"),
+        halfWidth: 2.0,
+        curved: 3.0,
+        startT: 0.0,
+        endBlade: 0.8,
+        pommelRadius: 2.2,
+      });
+    }
+  );
+
+  // (28) マリカの槌
+  out["marikas_hammer.png"] = renderIcon64(
+    (bg) => bg.drawGlow(40, 24, 24, [255, 220, 95, 115]),
+    (cv) => {
+      cv.drawLine(8, 56, 42, 22, C("#3d332c"), 4.2);
+      cv.drawLine(9, 55, 41, 23, C("#c99d3b"), 1.5);
+      // 石槌頭＋黄金亀裂
+      for (let x = 27; x <= 55; x++) {
+        for (let y = 9; y <= 36; y++) {
+          const u = (x - 41) * 0.707 - (y - 22) * 0.707;
+          const v = (x - 41) * 0.707 + (y - 22) * 0.707;
+          if (Math.abs(u) <= 11 && Math.abs(v) <= 7.5) {
+            cv.setPixel(x, y, Math.abs(u) > 9 ? C("#736b63") : C("#36312e"));
+          }
+        }
+      }
+      cv.drawLine(34, 15, 48, 29, C("#ffe373"), 2.2);
+      cv.drawLine(45, 13, 38, 30, C("#fff7bf"), 1.8);
+      cv.fillCircle(41, 22, 2.8, C("#ffffff"));
+    }
+  );
+
+  // (29) 王家のグレートソード
+  out["royal_greatsword.png"] = renderIcon64(
+    (bg) => bg.drawGlow(36, 28, 24, [105, 210, 255, 100]),
+    (cv) => {
+      drawSwordBlade64(cv, {
+        handleMain: C("#1f2433"),
+        handleTrim: C("#b8c8e0"),
+        guardMain: C("#8ea6c7"),
+        guardAccent: C("#e6f4ff"),
+        bladeDark: C("#222b3d"),
+        bladeMid: C("#4a5f82"),
+        bladeEdge: C("#cff6ff"),
+        fullerColor: C("#8ce8ff"),
+        halfWidth: 4.4,
+      });
+      cv.drawLine(28, 36, 46, 18, C("#aef4ff"), 1.6);
+      cv.drawCircleRing(20, 44, 3.2, 1.5, C("#cfe6ff"));
+    }
+  );
+
+  // (30) 長牙
+  out["nagakiba.png"] = renderIcon64(
+    (bg) => bg.drawGlow(34, 30, 22, [215, 225, 240, 80]),
+    (cv) => {
+      drawSwordBlade64(cv, {
+        handleMain: C("#211f24"),
+        handleTrim: C("#a8242e"),
+        guardMain: C("#707885"),
+        guardAccent: C("#d8e0eb"),
+        bladeDark: C("#444c59"),
+        bladeMid: C("#9aa4b3"),
+        bladeEdge: C("#ffffff"),
+        fullerColor: C("#dce4f0"),
+        halfWidth: 1.7,
+        curved: 3.8,
+        endBlade: 1.06,
+      });
+    }
+  );
+
+  // (31) ヴァイクの戦槍
+  out["vykes_war_spear.png"] = renderIcon64(
+    (bg) => bg.drawGlow(44, 20, 22, [255, 145, 25, 125]),
+    (cv) => {
+      cv.drawLine(8, 56, 38, 26, C("#2b2320"), 4);
+      cv.drawLine(32, 24, 42, 34, C("#754822"), 3.5);
+      cv.drawLine(38, 26, 56, 8, C("#ff941a"), 4.2);
+      cv.drawLine(39, 25, 55, 9, C("#fff0a8"), 1.6);
+      cv.drawLine(36, 20, 48, 10, C("#ff5511"), 2.2);
+      cv.fillCircle(44, 20, 3.0, C("#ffe366"));
+    }
+  );
+
+  // (32) 巨人の赤髪
+  out["giants_red_braid.png"] = renderIcon64(
+    (bg) => bg.drawGlow(36, 26, 24, [245, 65, 25, 115]),
+    (cv) => {
+      cv.drawLine(9, 55, 20, 44, C("#c99d3b"), 4.2);
+      cv.fillCircle(21, 43, 3.2, C("#ffe384"));
+      // 編まれた炎の紅鞭ループ
+      for (let i = 0; i <= 48; i++) {
+        const t = i / 48;
+        const a = t * Math.PI * 2.1 - 0.5;
+        const rx = 35 + Math.cos(a) * 14 * (1 - t * 0.25);
+        const ry = 27 + Math.sin(a) * 15 * (1 - t * 0.25);
+        cv.fillCircle(rx, ry, 2.7 - t * 0.9, i % 3 === 0 ? C("#ff7733") : C("#c91c22"));
+      }
+      cv.fillCircle(48, 16, 2.5, C("#ffdf6d"));
+    }
+  );
+
+  // (33) カーリアの王笏
+  out["carian_regal_scepter.png"] = renderIcon64(
+    (bg) => bg.drawGlow(46, 18, 22, [85, 215, 255, 135]),
+    (cv) => {
+      cv.drawLine(8, 56, 40, 24, C("#1b2b52"), 4.2);
+      cv.drawLine(9, 55, 39, 25, C("#d9b44a"), 1.6);
+      cv.drawCircleRing(46, 18, 9.5, 2.8, C("#e0b84f"));
+      cv.fillCircle(46, 18, 6.2, C("#24a8e0"));
+      cv.fillCircle(45, 17, 3.8, C("#a8f6ff"));
+      cv.fillCircle(44, 16, 1.6, C("#ffffff"));
+      cv.drawLine(46, 6, 46, 10, C("#fff0a8"), 2.5);
+    }
+  );
+
   // ==========================================
   // 2. コアアイテムアイコン 5種 (64x64)
   // ==========================================
@@ -837,6 +1038,46 @@ export function generateItemTextures() {
       accent: C("#ffd075"),
       plume: "horns",
     },
+    blaidd: {
+      main: C("#3f4859"),
+      dark: C("#1f242e"),
+      trim: C("#b8c8e0"),
+      accent: C("#7ce8ff"),
+      glow: [110, 215, 255, 80],
+      plume: "wolf",
+    },
+    tree_sentinel_armor: {
+      main: C("#e0b548"),
+      dark: C("#7d5a16"),
+      trim: C("#fff0a8"),
+      accent: C("#ffffff"),
+      glow: [255, 220, 95, 90],
+      plume: "gold_crest",
+    },
+    white_mask: {
+      main: C("#6e141f"),
+      dark: C("#2b080d"),
+      trim: C("#d9c8b4"),
+      accent: C("#ff364a"),
+      glow: [215, 25, 45, 80],
+      isWhiteMask: true,
+    },
+    black_knife_armor: {
+      main: C("#3b414d"),
+      dark: C("#171920"),
+      trim: C("#9db8d4"),
+      accent: C("#75e3ff"),
+      glow: [110, 200, 255, 70],
+      isHood: true,
+    },
+    bull_goat: {
+      main: C("#6e6559"),
+      dark: C("#36312b"),
+      trim: C("#c79b52"),
+      accent: C("#ffe094"),
+      glow: [195, 160, 95, 75],
+      plume: "bull_horns",
+    },
   };
 
   for (const [setId, palette] of Object.entries(armorPalettes)) {
@@ -844,6 +1085,229 @@ export function generateItemTextures() {
       out[`${setId}_${slotKind}.png`] = drawArmorIcon64(slotKind, palette);
     }
   }
+
+  // ==========================================
+  // 3.5 v4.0 新規アイテムアイコン (ルーン4種 / 鍛石 / 道具3種 / タリスマン10種 / 祈祷書6種 / 遺灰3種)
+  // ==========================================
+  // 消費ルーン 4種
+  const drawRuneIcon = (coreColor, ringColor, glowColor, tier) =>
+    renderIcon64(
+      (bg) => bg.drawGlow(32, 32, 26, glowColor),
+      (cv) => {
+        cv.drawCircleRing(32, 32, 18, 3.2, ringColor);
+        if (tier >= 2) cv.drawCircleRing(32, 32, 12, 2.0, coreColor);
+        if (tier >= 3) {
+          cv.drawCircleRing(24, 38, 10, 2.0, ringColor);
+          cv.drawCircleRing(40, 38, 10, 2.0, ringColor);
+        }
+        cv.drawLine(32, 10, 32, 54, coreColor, 3);
+        cv.drawLine(18, 32, 46, 32, ringColor, 2.2);
+        cv.fillCircle(32, 32, tier >= 4 ? 6.5 : 4.5, C("#ffffff"));
+      }
+    );
+
+  out["golden_rune_1.png"] = drawRuneIcon(C("#ffe88a"), C("#d9a234"), [255, 205, 70, 100], 1);
+  out["golden_rune_5.png"] = drawRuneIcon(C("#fff4b0"), C("#f0bc42"), [255, 220, 85, 120], 2);
+  out["hero_rune.png"] = drawRuneIcon(C("#fff9cc"), C("#f5cf58"), [255, 230, 110, 140], 3);
+  out["lord_rune.png"] = drawRuneIcon(C("#ffffff"), C("#ffdf6d"), [255, 240, 140, 165], 4);
+
+  // 鍛石
+  out["smithing_stone.png"] = renderIcon64(
+    (bg) => bg.drawGlow(32, 32, 22, [195, 180, 140, 80]),
+    (cv) => {
+      for (let y = 14; y <= 50; y++) {
+        const t = (y - 14) / 36;
+        const w = 10 + Math.sin(t * Math.PI) * 9;
+        cv.fillGradientRect(Math.round(32 - w), y, Math.round(w * 2), 1, C("#8c8378"), C("#47423c"));
+      }
+      cv.drawLine(26, 20, 38, 44, C("#d9b44a"), 2.5);
+      cv.drawLine(38, 22, 26, 42, C("#ffe894"), 1.8);
+      cv.fillCircle(32, 32, 3.2, C("#fff5bd"));
+    }
+  );
+
+  // 霊馬の指笛
+  out["torrent_whistle.png"] = renderIcon64(
+    (bg) => bg.drawGlow(32, 32, 24, [130, 225, 255, 110]),
+    (cv) => {
+      cv.drawCircleRing(32, 34, 15, 4.5, C("#d9a941"));
+      cv.drawCircleRing(32, 34, 15, 2.0, C("#fff0a8"));
+      cv.drawLine(32, 19, 32, 10, C("#fff4b3"), 3);
+      cv.fillCircle(32, 34, 5, C("#8ceeff"));
+    }
+  );
+
+  // 霊呼びの鈴
+  out["spirit_bell.png"] = renderIcon64(
+    (bg) => bg.drawGlow(32, 32, 25, [120, 225, 255, 130]),
+    (cv) => {
+      cv.fillCircle(32, 15, 4.5, C("#d9b44a"));
+      for (let y = 18; y <= 44; y++) {
+        const t = (y - 18) / 26;
+        const hw = 7 + t * 12;
+        cv.fillGradientRect(Math.round(32 - hw), y, Math.round(hw * 2), 1, C("#a8c4e0"), C("#4a6482"));
+      }
+      cv.drawLine(18, 44, 46, 44, C("#e8c86a"), 3);
+      cv.fillCircle(32, 48, 4, C("#9ef7ff"));
+      cv.drawLine(28, 26, 36, 36, C("#ffffff"), 1.5);
+    }
+  );
+
+  // タリスマンポーチ
+  out["talisman_pouch.png"] = renderIcon64(
+    (bg) => bg.drawGlow(32, 34, 22, [225, 180, 75, 95]),
+    (cv) => {
+      cv.fillGradientRect(24, 14, 16, 8, C("#8c5e35"), C("#5c3a1e"));
+      cv.drawLine(22, 22, 42, 22, C("#f0c654"), 3);
+      for (let y = 23; y <= 50; y++) {
+        const t = (y - 23) / 27;
+        const hw = 10 + Math.sin(t * Math.PI) * 8;
+        cv.fillGradientRect(Math.round(32 - hw), y, Math.round(hw * 2), 1, C("#8a5730"), C("#4d2c15"));
+      }
+      cv.drawCircleRing(32, 37, 6, 2, C("#f2ca5c"));
+    }
+  );
+
+  // タリスマン 10種
+  const drawTalismanIcon = (glow, primary, secondary, shapeFn) =>
+    renderIcon64(
+      (bg) => bg.drawGlow(32, 32, 25, glow),
+      (cv) => {
+        cv.drawCircleRing(32, 32, 20, 3.0, secondary);
+        shapeFn(cv, primary, secondary);
+      }
+    );
+
+  out["talisman_shard_of_alexander.png"] = drawTalismanIcon(
+    [225, 125, 70, 105], C("#b8663a"), C("#f2c244"),
+    (cv, p, s) => {
+      cv.fillGradientRect(19, 19, 26, 24, p, C("#6e361c"));
+      cv.drawLine(19, 25, 44, 25, s, 3);
+      cv.drawLine(25, 28, 39, 39, C("#ff5533"), 2);
+    }
+  );
+  out["talisman_erdtree_favor.png"] = drawTalismanIcon(
+    [255, 220, 85, 125], C("#ffd866"), C("#d99e26"),
+    (cv, p, s) => {
+      cv.fillCircle(32, 32, 13, s);
+      cv.drawLine(32, 18, 32, 46, p, 3.5);
+      cv.drawLine(22, 28, 32, 34, p, 2.5);
+      cv.drawLine(42, 28, 32, 34, p, 2.5);
+      cv.fillCircle(32, 23, 4, C("#ffffff"));
+    }
+  );
+  out["talisman_radagon_soreseal.png"] = drawTalismanIcon(
+    [255, 90, 60, 125], C("#ff5533"), C("#c99d3b"),
+    (cv, p, s) => {
+      cv.fillCircle(32, 32, 14, C("#4a1c17"));
+      cv.drawLine(22, 22, 42, 42, p, 2.5);
+      cv.drawLine(42, 22, 22, 42, p, 2.5);
+      cv.drawLine(32, 16, 32, 48, s, 2.5);
+      cv.fillCircle(32, 32, 4.5, C("#ffe384"));
+    }
+  );
+  out["talisman_lord_of_blood.png"] = drawTalismanIcon(
+    [225, 25, 45, 125], C("#d91e36"), C("#d9a941"),
+    (cv, p, s) => {
+      cv.fillCircle(32, 32, 13, C("#590b15"));
+      cv.drawCircleRing(32, 32, 10, 2.5, s);
+      cv.fillCircle(32, 32, 6, p);
+      cv.fillCircle(32, 31, 2.5, C("#ff8a96"));
+    }
+  );
+  out["talisman_crimson_assassin.png"] = drawTalismanIcon(
+    [235, 45, 55, 115], C("#d92638"), C("#c99d3b"),
+    (cv, p, s) => {
+      cv.drawLine(20, 44, 46, 18, p, 4.5);
+      cv.drawLine(22, 42, 45, 19, C("#ff99a8"), 1.5);
+      cv.drawLine(22, 34, 30, 42, s, 3);
+    }
+  );
+  out["talisman_dagger.png"] = drawTalismanIcon(
+    [200, 215, 235, 100], C("#dce4f0"), C("#b59852"),
+    (cv, p, s) => {
+      cv.drawLine(18, 46, 46, 18, p, 3.5);
+      cv.drawLine(21, 35, 29, 43, s, 3);
+      cv.fillCircle(45, 19, 2.5, C("#ffffff"));
+    }
+  );
+  out["talisman_gold_scarab.png"] = drawTalismanIcon(
+    [255, 215, 75, 130], C("#f2c244"), C("#b87c19"),
+    (cv, p, s) => {
+      cv.fillCircle(32, 34, 11, p);
+      cv.fillCircle(32, 22, 6, s);
+      cv.drawLine(18, 30, 46, 30, C("#fff7bf"), 2);
+      cv.drawLine(32, 23, 32, 45, s, 2);
+    }
+  );
+  out["talisman_dragoncrest.png"] = drawTalismanIcon(
+    [185, 200, 225, 110], C("#8c96a6"), C("#e0b84f"),
+    (cv, p, s) => {
+      cv.fillGradientRect(21, 18, 22, 26, p, C("#464d59"));
+      cv.drawLine(32, 18, 32, 44, s, 2.5);
+      cv.drawLine(22, 28, 42, 28, s, 2.5);
+      cv.fillCircle(32, 28, 3.5, C("#fff4b3"));
+    }
+  );
+  out["talisman_rotten_winged.png"] = drawTalismanIcon(
+    [245, 90, 55, 120], C("#e04838"), C("#f0c654"),
+    (cv, p, s) => {
+      cv.drawLine(32, 16, 32, 48, s, 3);
+      cv.drawLine(32, 28, 16, 20, p, 4);
+      cv.drawLine(32, 28, 48, 20, p, 4);
+      cv.drawLine(32, 34, 18, 38, p, 3);
+      cv.drawLine(32, 34, 46, 38, p, 3);
+    }
+  );
+  out["talisman_godfrey_icon.png"] = drawTalismanIcon(
+    [255, 210, 95, 115], C("#e8c35f"), C("#9c7022"),
+    (cv, p, s) => {
+      cv.fillCircle(32, 32, 13, s);
+      cv.fillCircle(32, 32, 8, p);
+      cv.drawLine(24, 22, 40, 22, C("#ffffff"), 2.5);
+      cv.fillRect(27, 29, 3, 2, C("#2b1e10"));
+      cv.fillRect(34, 29, 3, 2, C("#2b1e10"));
+    }
+  );
+
+  // 祈祷書 6種
+  const drawScrollIcon = (glow, ribbon, sigil) =>
+    renderIcon64(
+      (bg) => bg.drawGlow(32, 32, 24, glow),
+      (cv) => {
+        cv.fillGradientRect(18, 13, 28, 38, C("#e8dcc0"), C("#b8a47c"));
+        cv.fillRect(15, 12, 34, 5, C("#8c6230"));
+        cv.fillRect(15, 47, 34, 5, C("#8c6230"));
+        cv.fillRect(18, 29, 28, 5, ribbon);
+        cv.drawCircleRing(32, 31, 8, 2, sigil);
+        cv.fillCircle(32, 31, 3, sigil);
+      }
+    );
+
+  out["scroll_black_flame.png"] = drawScrollIcon([220, 230, 245, 110], C("#1b1920"), C("#ffffff"));
+  out["scroll_rot_breath.png"] = drawScrollIcon([235, 65, 55, 115], C("#8c1b22"), C("#ff5533"));
+  out["scroll_dragon_lightning.png"] = drawScrollIcon([255, 55, 45, 125], C("#7a1414"), C("#ff3b30"));
+  out["scroll_frenzied_burst.png"] = drawScrollIcon([255, 165, 25, 130], C("#a85212"), C("#ffe366"));
+  out["scroll_discus_of_light.png"] = drawScrollIcon([255, 225, 85, 125], C("#b8821c"), C("#fff7bf"));
+  out["scroll_burn_o_flame.png"] = drawScrollIcon([255, 95, 25, 130], C("#9c2810"), C("#ff7722"));
+
+  // 遺灰 3種
+  const drawAshIcon = (glow, core, accent) =>
+    renderIcon64(
+      (bg) => bg.drawGlow(32, 32, 24, glow),
+      (cv) => {
+        cv.fillCircle(32, 38, 13, C("#5c6775"));
+        cv.fillCircle(32, 38, 9.5, core);
+        cv.fillCircle(28, 30, 6, accent);
+        cv.fillCircle(36, 28, 5, accent);
+        cv.fillCircle(32, 22, 4, C("#e6fbff"));
+        cv.drawCircleRing(32, 38, 13, 2, C("#b8e6ff"));
+      }
+    );
+
+  out["ash_wolves.png"] = drawAshIcon([110, 220, 255, 120], C("#94d8f2"), C("#c8f2ff"));
+  out["ash_mimic.png"] = drawAshIcon([175, 225, 255, 130], C("#cfd9e6"), C("#ffffff"));
+  out["ash_tiche.png"] = drawAshIcon([225, 65, 95, 125], C("#474d5e"), C("#ff4757"));
 
   return out;
 }
@@ -1143,6 +1607,92 @@ export function generateWeapon3DTextures() {
     }
   );
 
+  // === v4.0 新規 9 武器 (128x128 3Dテクスチャ) ===
+  // 25. 黄金律の聖印
+  out["golden_order_seal_3d.png"] = createSheet(
+    C("#e6b63c"), C("#fff8bd"), C("#f2c84b"), C("#8c621b"), C("#ffffff"),
+    (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#d99e26"), C("#fffbe0"));
+      cv.drawCircleRing(80, 80, 11, 2, C("#ffffff"));
+      cv.drawGlow(96, 96, 22, [255, 230, 120, 210]);
+    }
+  );
+  // 26. 巨人の砕き
+  out["giant_crusher_3d.png"] = createSheet(
+    C("#4d525c"), C("#b8c2cf"), C("#6e7682"), C("#362921"), C("#dce4f0"),
+    (cv) => {
+      for (let y = 8; y < 56; y += 12) cv.drawLine(0, y, 47, y + 3, C("#2a2d33"), 2);
+      cv.drawLine(15, 0, 15, 63, C("#9ea8b8"), 3);
+    }
+  );
+  // 27. 黒き刃
+  out["black_knife_3d.png"] = createSheet(
+    C("#1f1b24"), C("#473d4f"), C("#c99d3b"), C("#17141a"), C("#ff3629"),
+    (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#6e090f"), C("#ff3629"));
+      cv.drawLine(0, 10, 31, 50, C("#ff2e24"), 2);
+      cv.drawLine(32, 14, 47, 46, C("#ff5533"), 1.5);
+    }
+  );
+  // 28. マリカの槌
+  out["marikas_hammer_3d.png"] = createSheet(
+    C("#332e2b"), C("#736a63"), C("#c99d3b"), C("#2e241e"), C("#ffe373"),
+    (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#d9a426"), C("#fffbe0"));
+      cv.drawLine(4, 12, 28, 48, C("#ffe373"), 2.5);
+      cv.drawLine(26, 14, 6, 46, C("#fff7bf"), 2);
+      cv.drawGlow(96, 96, 20, [255, 225, 110, 195]);
+    }
+  );
+  // 29. 王家のグレートソード
+  out["royal_greatsword_3d.png"] = createSheet(
+    C("#28334a"), C("#94d4ff"), C("#9db5d4"), C("#1d2330"), C("#e0fbff"),
+    (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#2478b5"), C("#ccf8ff"));
+      for (let y = 8; y < 56; y += 10) {
+        cv.drawLine(4, y, 27, y + 6, C("#aef4ff"), 1.5);
+      }
+      cv.drawGlow(80, 80, 16, [120, 230, 255, 200]);
+    }
+  );
+  // 30. 長牙
+  out["nagakiba_3d.png"] = createSheet(
+    C("#596270"), C("#ffffff"), C("#828c99"), C("#241b1c"), C("#d92434"),
+    (cv) => {
+      cv.drawLine(0, 65, 63, 125, C("#a81c28"), 2);
+      cv.drawLine(16, 0, 16, 63, C("#eef4fc"), 2);
+    }
+  );
+  // 31. ヴァイクの戦槍
+  out["vykes_war_spear_3d.png"] = createSheet(
+    C("#362a24"), C("#ff941a"), C("#6e4d28"), C("#241a15"), C("#ffe366"),
+    (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#b83b0e"), C("#ffe366"));
+      for (let y = 6; y < 58; y += 9) {
+        cv.drawLine(2, y, 28, y + 4, C("#ff7711"), 2);
+      }
+      cv.drawGlow(96, 96, 22, [255, 165, 30, 210]);
+    }
+  );
+  // 32. 巨人の赤髪
+  out["giants_red_braid_3d.png"] = createSheet(
+    C("#b81b22"), C("#ff6b33"), C("#d9a941"), C("#6e4d18"), C("#ffdf6d"),
+    (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#9c141a"), C("#ff6622"));
+      for (let y = 4; y < 60; y += 6) {
+        cv.drawLine(0, y, 31, y + 4, C("#ff4726"), 2);
+      }
+    }
+  );
+  // 33. カーリアの王笏
+  out["carian_regal_scepter_3d.png"] = createSheet(
+    C("#1b2b52"), C("#8ceeff"), C("#e0b84f"), C("#162345"), C("#ffffff"),
+    (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#1888cc"), C("#c8fbff"));
+      cv.drawGlow(96, 96, 24, [90, 235, 255, 225]);
+    }
+  );
+
   return out;
 }
 
@@ -1207,6 +1757,52 @@ export function generateArmorLayerTextures() {
       eye: C("#ffaa3b"),
       plume: C("#b55c32"),
     },
+    blaidd: {
+      plate: C("#3b4454"),
+      dark: C("#1b2029"),
+      trim: C("#b8c8e0"),
+      cloth: C("#272c36"),
+      accent: C("#7ce8ff"),
+      eye: C("#ffbe44"),
+      plume: C("#4a5363"),
+    },
+    tree_sentinel_armor: {
+      plate: C("#d9ad44"),
+      dark: C("#7a5917"),
+      trim: C("#fff0a8"),
+      cloth: C("#751b22"),
+      accent: C("#fffbe0"),
+      eye: C("#ffe373"),
+      plume: C("#eef4fc"),
+    },
+    white_mask: {
+      plate: C("#5c121b"),
+      dark: C("#1f060a"),
+      trim: C("#d9c8b4"),
+      cloth: C("#26080d"),
+      accent: C("#ff364a"),
+      eye: C("#ff364a"),
+      plume: C("#e6ecf5"),
+      isWhiteMask: true,
+    },
+    black_knife_armor: {
+      plate: C("#363c47"),
+      dark: C("#14171d"),
+      trim: C("#9db8d4"),
+      cloth: C("#1b1f29"),
+      accent: C("#75e3ff"),
+      eye: C("#75e3ff"),
+      plume: C("#80b8db"),
+    },
+    bull_goat: {
+      plate: C("#6b6256"),
+      dark: C("#332e28"),
+      trim: C("#c79b52"),
+      cloth: C("#473f36"),
+      accent: C("#ffe094"),
+      eye: C("#ffd266"),
+      plume: C("#b58942"),
+    },
   };
 
   for (const [setId, p] of Object.entries(sets)) {
@@ -1250,6 +1846,14 @@ export function generateArmorLayerTextures() {
         cv.drawLine(x, 32, x, 63, mixColor(p.plume, C("#ffffff"), 0.25), 1);
       }
       cv.fillGradientRect(32, 32, 32, 32, p.cloth, p.trim);
+      if (p.isWhiteMask) {
+        cv.fillGradientRect(6, 7, 14, 14, C("#f0f4fa"), C("#b8c2d1"));
+        cv.fillRect(8, 12, 3, 2, C("#14161c"));
+        cv.fillRect(15, 12, 3, 2, C("#14161c"));
+        cv.setPixel(9, 12, p.eye);
+        cv.setPixel(16, 12, p.eye);
+        cv.drawLine(13, 8, 13, 19, C("#8e96a6"), 1);
+      }
       cv.addNoise(313, 6);
       out[`${setId}_helmet_3d.png`] = cv.toPngBuffer();
     }
@@ -1388,6 +1992,142 @@ export function generateEntityTextures() {
       cv.drawCircleRing(20, 16, 5, 1.5, C("#f0c654"));
       cv.fillGradientRect(48, 0, 48, 32, C("#a81e24"), C("#6e1015"));
       cv.drawCircleRing(60, 12, 4, 1, C("#d9a954"));
+    },
+  });
+
+  // === v4.0 新規雑魚 6種 (128x128) ===
+  out["godskin_apostle.png"] = makeMinion128({
+    armor: C("#d9c8b4"), trim: C("#8c735b"), cloth: C("#e6d8c3"), skin: C("#4a3a35"),
+    eye: C("#ffe066"), plume: C("#e6d8c3"), weapon: C("#b8c2cf"), shield: C("#141418"),
+    custom: (cv) => {
+      for (let y = 4; y < 28; y += 6) cv.drawLine(2, y, 44, y + 2, C("#6e5344"), 1);
+      cv.drawGlow(96, 96, 20, [240, 244, 255, 160]);
+    },
+  });
+  out["nights_cavalry.png"] = makeMinion128({
+    armor: C("#171920"), trim: C("#4d5361"), cloth: C("#0d0e12"), skin: C("#222530"),
+    eye: C("#ff9e33"), plume: C("#1c1f26"), weapon: C("#6b7382"), shield: C("#1f222b"),
+    custom: (cv) => {
+      cv.fillGradientRect(64, 64, 64, 64, C("#1b1d24"), C("#0c0d12"));
+      cv.drawLine(64, 80, 127, 80, C("#596070"), 2);
+    },
+  });
+  out["troll.png"] = makeMinion128({
+    armor: C("#5c524a"), trim: C("#8c7d6e"), cloth: C("#3d322b"), skin: C("#6e6359"),
+    eye: C("#ff9922"), plume: C("#7a7066"), weapon: C("#4f545e"), shield: C("#36312d"),
+    custom: (cv) => {
+      cv.fillRect(10, 6, 24, 18, C("#1c1816")); // 腹部の石板空洞
+      cv.drawLine(14, 10, 30, 20, C("#8c7d6e"), 1.5);
+    },
+  });
+  out["sanguine_noble.png"] = makeMinion128({
+    armor: C("#7a101b"), trim: C("#d9a941"), cloth: C("#2b080e"), skin: C("#3d2b2e"),
+    eye: C("#ff2e43"), plume: C("#c9b89c"), weapon: C("#b51728"), shield: C("#8c1220"),
+    custom: (cv) => {
+      cv.drawLine(0, 74, 63, 114, C("#ff364a"), 2);
+    },
+  });
+  out["imp.png"] = makeMinion128({
+    armor: C("#69706a"), trim: C("#949c95"), cloth: C("#4f544f"), skin: C("#7a827b"),
+    eye: C("#75ffaa"), plume: C("#858c86"), weapon: C("#8c96a1"), shield: C("#525752"),
+    custom: (cv) => {
+      for (let x = 4; x < 44; x += 8) cv.drawLine(x, 0, x + 2, 31, C("#464d47"), 1);
+    },
+  });
+  out["kindred_of_rot.png"] = makeMinion128({
+    armor: C("#c4b6a1"), trim: C("#8c3b32"), cloth: C("#8f7e6b"), skin: C("#cfc2ae"),
+    eye: C("#ff5533"), plume: C("#b39f86"), weapon: C("#a84332"), shield: C("#d95e42"),
+    custom: (cv) => {
+      for (let y = 4; y < 30; y += 5) cv.drawLine(0, y, 47, y, C("#756352"), 1);
+      cv.drawGlow(96, 96, 18, [235, 70, 50, 140]);
+    },
+  });
+
+  // === v4.0 NPC 8体 (128x128) ===
+  out["npc_melina.png"] = makeMinion128({
+    armor: C("#4a362c"), trim: C("#d9b45a"), cloth: C("#2e221d"), skin: C("#edd4c2"),
+    eye: C("#ffbe44"), plume: C("#5c4438"), weapon: C("#4a362c"), shield: C("#d9b45a"),
+    custom: (cv) => {
+      cv.fillRect(61, 11, 3, 2, C("#2b201b")); // 左眼閉じ・印
+    },
+  });
+  out["npc_hewg.png"] = makeMinion128({
+    armor: C("#5c4433"), trim: C("#9e8268"), cloth: C("#3b281c"), skin: C("#6e5b4f"),
+    eye: C("#ffd56b"), plume: C("#c4b49a"), weapon: C("#7a828f"), shield: C("#4d535e"),
+  });
+  out["npc_roderika.png"] = makeMinion128({
+    armor: C("#9e222b"), trim: C("#e0b860"), cloth: C("#6e1820"), skin: C("#f2dac9"),
+    eye: C("#75b8ff"), plume: C("#f2d06b"), weapon: C("#9e222b"), shield: C("#e0b860"),
+  });
+  out["npc_twin_maidens.png"] = makeMinion128({
+    armor: C("#2b252c"), trim: C("#c9b078"), cloth: C("#17141a"), skin: C("#d9d0c7"),
+    eye: C("#8c847c"), plume: C("#e6dfd5"), weapon: C("#d9b44a"), shield: C("#f5d76e"),
+  });
+  out["npc_gideon.png"] = makeMinion128({
+    armor: C("#3a3e47"), trim: C("#c9b478"), cloth: C("#21242b"), skin: C("#5c616e"),
+    eye: C("#ffd266"), plume: C("#aeb5c2"), weapon: C("#c99d3b"), shield: C("#525866"),
+    custom: (cv) => {
+      for (let i = 0; i < 6; i++) cv.fillCircle(8 + i * 6, 18, 2.5, C("#d9c48a"));
+    },
+  });
+  out["npc_ranni.png"] = makeMinion128({
+    armor: C("#e6eff8"), trim: C("#a8d6f0"), cloth: C("#c8d9eb"), skin: C("#9ec7eb"),
+    eye: C("#7ce8ff"), plume: C("#f2f7fc"), weapon: C("#a8e6ff"), shield: C("#e6eff8"),
+    custom: (cv) => {
+      cv.fillRect(61, 11, 2, 2, C("#5c7a99"));
+    },
+  });
+  out["npc_alexander.png"] = makeMinion128({
+    armor: C("#9c6b46"), trim: C("#e0b84f"), cloth: C("#754d30"), skin: C("#b5212b"),
+    eye: C("#ffe066"), plume: C("#c9242e"), weapon: C("#9c6b46"), shield: C("#d9a941"),
+    custom: (cv) => {
+      cv.fillGradientRect(0, 0, 48, 32, C("#a8744c"), C("#754d30"));
+      cv.drawLine(0, 8, 47, 8, C("#e0b84f"), 2);
+      cv.drawLine(0, 24, 47, 24, C("#e0b84f"), 2);
+      cv.drawCircleRing(20, 16, 6, 1.5, C("#f5d76e"));
+      cv.fillGradientRect(48, 0, 48, 32, C("#b5212b"), C("#6e1015"));
+    },
+  });
+  out["npc_kale.png"] = makeMinion128({
+    armor: C("#9e242a"), trim: C("#e6d8c3"), cloth: C("#5c4435"), skin: C("#e3cbb8"),
+    eye: C("#ffd56b"), plume: C("#f2f5fa"), weapon: C("#6b4c32"), shield: C("#c99d3b"),
+  });
+
+  // === v4.0 霊体 3種 (128x128 青白い霊体) ===
+  out["spirit_wolf.png"] = makeMinion128({
+    armor: C("#8ad4f5"), trim: C("#dcf7ff"), cloth: C("#549cc4"), skin: C("#9ee2ff"),
+    eye: C("#ffffff"), plume: C("#c8f4ff"), weapon: C("#b8efff"), shield: C("#75c8eb"),
+    custom: (cv) => {
+      cv.drawGlow(64, 64, 48, [140, 235, 255, 95]);
+    },
+  });
+  out["spirit_mimic.png"] = makeMinion128({
+    armor: C("#a4d8f2"), trim: C("#e6fbff"), cloth: C("#639ec4"), skin: C("#bfeaff"),
+    eye: C("#ffffff"), plume: C("#d8f6ff"), weapon: C("#d4f4ff"), shield: C("#8cc8e8"),
+    custom: (cv) => {
+      cv.drawGlow(64, 64, 48, [160, 240, 255, 100]);
+    },
+  });
+  out["spirit_tiche.png"] = makeMinion128({
+    armor: C("#628fb8"), trim: C("#b8ecff"), cloth: C("#3b648c"), skin: C("#8bc6e8"),
+    eye: C("#ff5e6c"), plume: C("#a8e2ff"), weapon: C("#ff4757"), shield: C("#9ee8ff"),
+    custom: (cv) => {
+      cv.drawLine(0, 72, 63, 118, C("#ff4757"), 2);
+      cv.drawGlow(64, 64, 46, [120, 220, 255, 95]);
+    },
+  });
+
+  // === v4.0 霊馬トレント (128x128) ===
+  out["torrent.png"] = makeMinion128({
+    armor: C("#4a382c"), trim: C("#d9a941"), cloth: C("#6e4429"), skin: C("#382920"),
+    eye: C("#8ceeff"), plume: C("#b8c8d8"), weapon: C("#5c3a22"), shield: C("#8ceeff"),
+    custom: (cv) => {
+      // 馬体・鞍・角のアクセント
+      cv.fillGradientRect(0, 0, 48, 32, C("#4d3a2e"), C("#291e17"));
+      cv.fillRect(10, 8, 28, 16, C("#754224")); // 鞍
+      cv.drawLine(10, 16, 38, 16, C("#d9a941"), 2);
+      cv.fillGradientRect(96, 0, 32, 32, C("#d8e6f0"), C("#88b8d4")); // 角
+      cv.fillGradientRect(64, 64, 64, 64, C("#6e482c"), C("#3d2616")); // 鞍袋
     },
   });
 

@@ -5,11 +5,25 @@ import { isPlayerInitialized, setPlayerInitialized } from "./core/storage.ts";
 import { giveInitialItemsIfMissing, handleUseFlask, updateFlaskLoreOnPlayer } from "./core/flask.ts";
 import { tickDodgeSystem } from "./core/dodge.ts";
 import { tickStatusEffects } from "./core/statusEffects.ts";
-import { handleEntityDeathRunes, handlePlayerDeathRunes, tickLostRunesPickup } from "./core/runes.ts";
+import {
+  handleConsumableRuneUse,
+  handleEntityDeathRunes,
+  handlePlayerDeathRunes,
+  tickLostRunesPickup,
+} from "./core/runes.ts";
 import { handleGraceInteract, tickGraceParticles } from "./core/grace.ts";
 import { tickHudDisplay } from "./core/hud.ts";
 import { tickArmorSetEffects } from "./core/armor.ts";
 import { applyPoiseDamage, tickStanceBreakEffects, tryExecuteCriticalHit } from "./core/critical.ts";
+import {
+  handleIncantationScrollUse,
+  handleIncantationSealUse,
+  tickIncantationEffects,
+} from "./core/incantations.ts";
+import { handleTalismanItemUse, openTalismanMenu, tickTalismanEffects } from "./core/talismans.ts";
+import { handleSpiritAshItemUse, handleSpiritBellUse, tickSpirits } from "./core/spirits.ts";
+import { handleTorrentWhistleUse, tickTorrent } from "./core/torrent.ts";
+import { handleNpcInteract } from "./core/npcs.ts";
 import { handleWeaponHitEntity, handleWeaponUse, tickWeaponEffects } from "./weapons/weaponActions.ts";
 import { handleMinionDeathDrop, handleMinionHitPlayer, tickMinionAI } from "./mobs/mobAI.ts";
 import {
@@ -21,7 +35,7 @@ import {
 import { tickRuinGeneration } from "./world/ruinBuilder.ts";
 import { handleGraceGuidanceUse } from "./world/guidance.ts";
 
-// 早期実行フェーズ: Custom Components V2 の登録のみ実施
+// 早期実行フェーズ: Custom Components V2 の登録のみ実施 (全13種)
 system.beforeEvents.startup.subscribe(({ itemComponentRegistry, blockComponentRegistry }) => {
   itemComponentRegistry.registerCustomComponent("elden:weapon_skill", {
     onUse(ev) {
@@ -43,6 +57,69 @@ system.beforeEvents.startup.subscribe(({ itemComponentRegistry, blockComponentRe
   itemComponentRegistry.registerCustomComponent("elden:grace_guidance", {
     onUse(ev) {
       handleGraceGuidanceUse(ev.source);
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:consumable_rune", {
+    onUse(ev, customParams) {
+      if (!ev.itemStack) return;
+      const params = customParams.params as { amount?: number } | undefined;
+      const amount = typeof params?.amount === "number" ? params.amount : 400;
+      handleConsumableRuneUse(ev.source, ev.itemStack, amount);
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:talisman_item", {
+    onUse(ev, customParams) {
+      if (!ev.itemStack) return;
+      const params = customParams.params as { talisman_id?: string } | undefined;
+      if (typeof params?.talisman_id === "string" && params.talisman_id.length > 0) {
+        handleTalismanItemUse(ev.source, ev.itemStack, params.talisman_id);
+      }
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:talisman_pouch", {
+    onUse(ev) {
+      openTalismanMenu(ev.source);
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:incantation_scroll", {
+    onUse(ev, customParams) {
+      if (!ev.itemStack) return;
+      const params = customParams.params as { incantation_id?: string } | undefined;
+      if (typeof params?.incantation_id === "string" && params.incantation_id.length > 0) {
+        handleIncantationScrollUse(ev.source, ev.itemStack, params.incantation_id);
+      }
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:incantation_seal", {
+    onUse(ev) {
+      handleIncantationSealUse(ev.source);
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:spirit_bell", {
+    onUse(ev) {
+      handleSpiritBellUse(ev.source);
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:spirit_ash_item", {
+    onUse(ev, customParams) {
+      if (!ev.itemStack) return;
+      const params = customParams.params as { spirit_id?: string } | undefined;
+      if (typeof params?.spirit_id === "string" && params.spirit_id.length > 0) {
+        handleSpiritAshItemUse(ev.source, ev.itemStack, params.spirit_id);
+      }
+    },
+  });
+
+  itemComponentRegistry.registerCustomComponent("elden:torrent_whistle", {
+    onUse(ev) {
+      handleTorrentWhistleUse(ev.source);
     },
   });
 
@@ -88,12 +165,17 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
   if (!isPlayerInitialized(player)) {
     setPlayerInitialized(player, true);
     giveInitialItemsIfMissing(player, false);
-    player.sendMessage("§6§l[Elden Craft v3.0] §r§e狭間の地へようこそ。");
-    player.sendMessage("§7・§e祝福の導き§7 で遺跡探索、§b祝福メニュー§7 でレベルUP＆§6ルーンガチャ§7 が利用できます。");
-    player.sendMessage("§7・§cスニーク＋ジャンプ§7 で無敵回避、体勢崩しや背後攻撃で§6致命の一撃§7 が発動します。");
+    player.sendMessage("§6§l[Elden Craft v4.0] §r§e狭間の地へようこそ。");
+    player.sendMessage("§7・§e祝福§7から§6円卓§7へ移動し、鍛冶・調霊・祈祷・タリスマン・ガチャを活用できます。");
+    player.sendMessage("§7・§cスニーク＋ジャンプ§7で回避、体勢崩しや背後攻撃で§6致命の一撃§7が発動します。");
   } else if (initialSpawn) {
     updateFlaskLoreOnPlayer(player);
   }
+});
+
+// NPC インタラクトイベント
+world.afterEvents.playerInteractWithEntity.subscribe((ev) => {
+  handleNpcInteract(ev.player, ev.target);
 });
 
 // エンティティ攻撃イベント（雑魚デバフ / ボス交戦トラッキング / 素手・バニラ武器致命判定）
@@ -140,6 +222,7 @@ system.runInterval(() => {
   tickHudDisplay();
   tickBossAI();
   tickWeaponEffects();
+  tickIncantationEffects();
 }, 4);
 
 system.runInterval(() => {
@@ -150,6 +233,8 @@ system.runInterval(() => {
   tickStatusEffects();
   tickMinionAI();
   tickLostRunesPickup();
+  tickSpirits();
+  tickTorrent();
 }, 10);
 
 system.runInterval(() => {
@@ -159,4 +244,5 @@ system.runInterval(() => {
 system.runInterval(() => {
   tickRuinGeneration();
   tickArmorSetEffects();
+  tickTalismanEffects();
 }, 20);

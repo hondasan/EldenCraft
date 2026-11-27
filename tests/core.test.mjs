@@ -6,6 +6,26 @@ import { WEAPONS, WEAPON_LIST } from "../src/definitions/weapons.ts";
 import { ARMOR_SETS, ARMOR_ITEMS, ARMOR_SET_LIST, ARMOR_ITEM_LIST } from "../src/definitions/armors.ts";
 import { ELDEN_MOBS, BOSS_LIST, MINION_LIST, VANILLA_RUNE_TABLE } from "../src/definitions/mobs.ts";
 import {
+  INCANTATIONS,
+  INCANTATION_LIST,
+  INCANTATION_SCROLLS,
+} from "../src/definitions/incantations.ts";
+import {
+  TALISMANS,
+  TALISMAN_LIST,
+  MAX_TALISMAN_SLOTS,
+} from "../src/definitions/talismans.ts";
+import {
+  CONSUMABLE_RUNES,
+  SPIRIT_ASHES,
+  SPIRIT_ASH_LIST,
+  ELDEN_NPCS,
+  MAX_WEAPON_UPGRADE,
+  MAX_SPIRIT_UPGRADE,
+  getUpgradeDamageMultiplier,
+  getUpgradeCost,
+} from "../src/definitions/items.ts";
+import {
   GACHA_SINGLE_COST,
   GACHA_TEN_COST,
   GACHA_PITY_LIMIT,
@@ -130,10 +150,26 @@ describe("tools/lib/png.mjs", () => {
   });
 });
 
-describe("src/definitions v3.0 consistency", () => {
-  it("weapons.ts defines all 24 weapons with poiseDamage, critMultiplier, and skills", () => {
-    assert.equal(WEAPON_LIST.length, 24);
-    assert.equal(Object.keys(WEAPONS).length, 24);
+const ALL_KNOWN_ELDEN_ITEM_IDS = new Set([
+  ...Object.keys(WEAPONS),
+  ...Object.keys(ARMOR_ITEMS),
+  ...TALISMAN_LIST.map((t) => t.itemId),
+  ...INCANTATION_SCROLLS.map((s) => s.itemId),
+  ...CONSUMABLE_RUNES.map((r) => r.itemId),
+  ...SPIRIT_ASH_LIST.map((a) => a.itemId),
+  "elden:golden_seed",
+  "elden:site_of_grace_item",
+  "elden:elden_remembrance",
+  "elden:smithing_stone",
+  "elden:torrent_whistle",
+  "elden:spirit_bell",
+  "elden:talisman_pouch",
+]);
+
+describe("src/definitions v4.0 consistency", () => {
+  it("weapons.ts defines all 33 weapons with poiseDamage, critMultiplier, and skills", () => {
+    assert.equal(WEAPON_LIST.length, 33);
+    assert.equal(Object.keys(WEAPONS).length, 33);
 
     const expectedIds = [
       "elden:moonveil",
@@ -160,6 +196,15 @@ describe("src/definitions v3.0 consistency", () => {
       "elden:deaths_poker",
       "elden:winged_scythe",
       "elden:ruins_greatsword",
+      "elden:golden_order_seal",
+      "elden:giant_crusher",
+      "elden:black_knife",
+      "elden:marikas_hammer",
+      "elden:royal_greatsword",
+      "elden:nagakiba",
+      "elden:vykes_war_spear",
+      "elden:giants_red_braid",
+      "elden:carian_regal_scepter",
     ];
     for (const id of expectedIds) {
       assert.ok(WEAPONS[id], `Missing weapon ${id}`);
@@ -191,21 +236,25 @@ describe("src/definitions v3.0 consistency", () => {
     }
 
     assert.equal(WEAPONS["elden:misericorde"].critMultiplier, 1.6);
+    assert.equal(WEAPONS["elden:golden_order_seal"].category, "seal");
 
-    const staff = WEAPONS["elden:glintstone_staff"];
-    assert.ok(staff.altSkillNameJa);
-    assert.ok((staff.altSkillCooldownSec ?? 0) > 0);
-
-    const sonaf = WEAPONS["elden:sword_of_night_and_flame"];
-    assert.ok(sonaf.altSkillNameJa);
-    assert.ok((sonaf.altSkillCooldownSec ?? 0) > 0);
+    for (const dualId of [
+      "elden:glintstone_staff",
+      "elden:sword_of_night_and_flame",
+      "elden:golden_order_seal",
+      "elden:carian_regal_scepter",
+    ]) {
+      const w = WEAPONS[dualId];
+      assert.ok(w.altSkillNameJa, `Missing altSkillNameJa on ${dualId}`);
+      assert.ok((w.altSkillCooldownSec ?? 0) > 0, `Invalid altSkillCooldownSec on ${dualId}`);
+    }
   });
 
-  it("armors.ts defines 6 armor sets and 24 armor pieces with valid stats and set bonuses", () => {
-    assert.equal(ARMOR_SET_LIST.length, 6);
-    assert.equal(Object.keys(ARMOR_SETS).length, 6);
-    assert.equal(ARMOR_ITEM_LIST.length, 24);
-    assert.equal(Object.keys(ARMOR_ITEMS).length, 24);
+  it("armors.ts defines 11 armor sets and 44 armor pieces with valid stats and set bonuses", () => {
+    assert.equal(ARMOR_SET_LIST.length, 11);
+    assert.equal(Object.keys(ARMOR_SETS).length, 11);
+    assert.equal(ARMOR_ITEM_LIST.length, 44);
+    assert.equal(Object.keys(ARMOR_ITEMS).length, 44);
 
     const expectedSets = [
       "raging_wolf",
@@ -214,6 +263,11 @@ describe("src/definitions v3.0 consistency", () => {
       "maliketh_armor",
       "snow_witch",
       "crucible",
+      "blaidd",
+      "tree_sentinel_armor",
+      "white_mask",
+      "black_knife_armor",
+      "bull_goat",
     ];
     for (const setId of expectedSets) {
       const set = ARMOR_SETS[setId];
@@ -224,6 +278,12 @@ describe("src/definitions v3.0 consistency", () => {
       assert.ok(set.durabilityBase > 0);
       assert.ok(set.setBonus.summaryJa.length > 0);
       assert.ok(set.setBonus.skillDamageMult >= 1);
+      if (set.setBonus.critMult !== undefined) {
+        assert.ok(set.setBonus.critMult >= 1);
+      }
+      if (set.setBonus.incantationMult !== undefined) {
+        assert.ok(set.setBonus.incantationMult >= 1);
+      }
 
       for (const slot of ["helmet", "chestplate", "leggings", "boots"]) {
         assert.ok(set.protection[slot] > 0);
@@ -252,10 +312,10 @@ describe("src/definitions v3.0 consistency", () => {
     }
   });
 
-  it("mobs.ts defines 9 minions and 9 bosses with poiseMax and valid parameters", () => {
-    assert.equal(MINION_LIST.length, 9);
+  it("mobs.ts defines 15 minions and 9 bosses with poiseMax and valid parameters", () => {
+    assert.equal(MINION_LIST.length, 15);
     assert.equal(BOSS_LIST.length, 9);
-    assert.equal(Object.keys(ELDEN_MOBS).length, 18);
+    assert.equal(Object.keys(ELDEN_MOBS).length, 24);
 
     const expectedMinions = [
       "elden:banished_knight",
@@ -267,6 +327,12 @@ describe("src/definitions v3.0 consistency", () => {
       "elden:glintstone_sorcerer",
       "elden:black_knife_assassin",
       "elden:living_jar",
+      "elden:godskin_apostle",
+      "elden:nights_cavalry",
+      "elden:troll",
+      "elden:sanguine_noble",
+      "elden:imp",
+      "elden:kindred_of_rot",
     ];
     for (const id of expectedMinions) {
       assert.ok(ELDEN_MOBS[id] && !ELDEN_MOBS[id].isBoss, `Missing minion ${id}`);
@@ -299,9 +365,7 @@ describe("src/definitions v3.0 consistency", () => {
       if (m.rareDrop) {
         assert.ok(m.rareDrop.chance > 0 && m.rareDrop.chance <= 1);
         assert.ok(
-          m.rareDrop.itemId === "elden:golden_seed" ||
-            m.rareDrop.itemId in WEAPONS ||
-            m.rareDrop.itemId in ARMOR_ITEMS,
+          ALL_KNOWN_ELDEN_ITEM_IDS.has(m.rareDrop.itemId),
           `Unexpected rareDrop item: ${m.rareDrop.itemId}`
         );
       }
@@ -313,7 +377,7 @@ describe("src/definitions v3.0 consistency", () => {
       assert.ok(Array.isArray(boss.guaranteedDrops) && boss.guaranteedDrops.length > 0);
       for (const dropId of boss.guaranteedDrops) {
         assert.ok(
-          dropId === "elden:golden_seed" || dropId in WEAPONS || dropId in ARMOR_ITEMS,
+          ALL_KNOWN_ELDEN_ITEM_IDS.has(dropId),
           `Unexpected boss guaranteed drop: ${dropId}`
         );
       }
@@ -324,6 +388,108 @@ describe("src/definitions v3.0 consistency", () => {
       assert.ok(id.startsWith("minecraft:"));
       assert.ok(runes > 0);
     }
+  });
+
+  it("incantations.ts defines 8 incantations (2 default) and 6 valid prayerbooks", () => {
+    assert.equal(INCANTATION_LIST.length, 8);
+    assert.equal(Object.keys(INCANTATIONS).length, 8);
+    assert.equal(INCANTATION_SCROLLS.length, 6);
+
+    const defaults = INCANTATION_LIST.filter((i) => i.unlockedByDefault);
+    const unlockables = INCANTATION_LIST.filter((i) => !i.unlockedByDefault);
+    assert.equal(defaults.length, 2);
+    assert.equal(unlockables.length, 6);
+    assert.deepEqual(
+      defaults.map((i) => i.id).sort(),
+      ["blessing_of_erdtree", "lightning_spear"]
+    );
+
+    for (const inc of INCANTATION_LIST) {
+      assert.ok(inc.nameJa.length > 0 && inc.nameEn.length > 0);
+      assert.ok(inc.cooldownSec > 0);
+      assert.ok(inc.basePower > 0);
+      assert.ok(inc.descriptionJa.length > 0);
+    }
+
+    const scrollItemIds = new Set();
+    for (const scroll of INCANTATION_SCROLLS) {
+      assert.ok(scroll.incantationId in INCANTATIONS);
+      assert.equal(scroll.itemId, `elden:${scroll.shortId}`);
+      assert.ok(!scrollItemIds.has(scroll.itemId), `Duplicate scroll ${scroll.itemId}`);
+      scrollItemIds.add(scroll.itemId);
+      assert.equal(INCANTATIONS[scroll.incantationId].unlockedByDefault, false);
+      assert.equal(INCANTATIONS[scroll.incantationId].scrollItemId, scroll.itemId);
+    }
+  });
+
+  it("talismans.ts defines 10 talismans and MAX_TALISMAN_SLOTS === 4", () => {
+    assert.equal(MAX_TALISMAN_SLOTS, 4);
+    assert.equal(TALISMAN_LIST.length, 10);
+    assert.equal(Object.keys(TALISMANS).length, 10);
+
+    const itemIds = new Set();
+    for (const t of TALISMAN_LIST) {
+      assert.equal(t.itemId, `elden:${t.shortId}`);
+      assert.ok(!itemIds.has(t.itemId), `Duplicate talisman itemId ${t.itemId}`);
+      itemIds.add(t.itemId);
+      assert.ok([4, 5].includes(t.rarity));
+      assert.ok(t.nameJa.length > 0 && t.nameEn.length > 0);
+      assert.ok(t.descriptionJa.length > 0);
+    }
+  });
+
+  it("items.ts defines 4 consumable runes, 3 spirit ashes, 8 NPCs, and upgrade curves", () => {
+    assert.equal(CONSUMABLE_RUNES.length, 4);
+    let prevAmount = 0;
+    for (const r of CONSUMABLE_RUNES) {
+      assert.equal(r.itemId, `elden:${r.shortId}`);
+      assert.ok(r.amount > prevAmount, `Expected strictly increasing rune amount for ${r.itemId}`);
+      prevAmount = r.amount;
+      assert.ok(r.nameJa.length > 0 && r.nameEn.length > 0);
+    }
+    assert.deepEqual(
+      CONSUMABLE_RUNES.map((r) => r.amount),
+      [400, 1800, 5000, 12000]
+    );
+
+    assert.equal(SPIRIT_ASH_LIST.length, 3);
+    assert.equal(Object.keys(SPIRIT_ASHES).length, 3);
+    assert.equal(SPIRIT_ASHES.wolves.spawnCount, 3);
+    assert.equal(SPIRIT_ASHES.mimic.spawnCount, 1);
+    assert.equal(SPIRIT_ASHES.tiche.spawnCount, 1);
+    for (const ash of SPIRIT_ASH_LIST) {
+      assert.equal(ash.itemId, `elden:${ash.shortId}`);
+      assert.equal(ash.entityId, `elden:${ash.entityShortId}`);
+      assert.ok(ash.spawnCount >= 1);
+      assert.ok(ash.baseHp > 0 && ash.baseDamage > 0);
+      assert.ok(ash.nameJa.length > 0 && ash.nameEn.length > 0);
+    }
+
+    assert.equal(ELDEN_NPCS.length, 8);
+    assert.equal(ELDEN_NPCS.filter((n) => n.location === "roundtable").length, 5);
+    assert.equal(ELDEN_NPCS.filter((n) => n.location === "world").length, 3);
+    const npcIds = new Set();
+    for (const npc of ELDEN_NPCS) {
+      assert.equal(npc.id, `elden:${npc.shortId}`);
+      assert.ok(!npcIds.has(npc.id), `Duplicate NPC id ${npc.id}`);
+      npcIds.add(npc.id);
+      assert.ok(npc.nameJa.length > 0 && npc.nameEn.length > 0);
+    }
+
+    assert.equal(MAX_WEAPON_UPGRADE, 10);
+    assert.equal(MAX_SPIRIT_UPGRADE, 5);
+    assert.equal(getUpgradeDamageMultiplier(-3), 1.0);
+    assert.equal(getUpgradeDamageMultiplier(0), 1.0);
+    assert.ok(Math.abs(getUpgradeDamageMultiplier(5) - 1.4) < 1e-9);
+    assert.ok(Math.abs(getUpgradeDamageMultiplier(10) - 1.8) < 1e-9);
+    assert.ok(Math.abs(getUpgradeDamageMultiplier(99) - 1.8) < 1e-9);
+
+    assert.deepEqual(getUpgradeCost(-1), { stones: 1, runes: 300 });
+    assert.deepEqual(getUpgradeCost(0), { stones: 1, runes: 300 });
+    assert.deepEqual(getUpgradeCost(1), { stones: 1, runes: 650 });
+    assert.deepEqual(getUpgradeCost(2), { stones: 2, runes: 1000 });
+    assert.deepEqual(getUpgradeCost(9), { stones: 5, runes: 3450 });
+    assert.deepEqual(getUpgradeCost(15), { stones: 5, runes: 3450 });
   });
 
   it("structures.ts defines 14 structures, 9-boss progression, and 3 valid loot pools", () => {
@@ -378,10 +544,7 @@ describe("src/definitions v3.0 consistency", () => {
         assert.ok(entry.minCount >= 1 && entry.minCount <= entry.maxCount);
         if (entry.itemId.startsWith("elden:")) {
           assert.ok(
-            entry.itemId in WEAPONS ||
-              entry.itemId in ARMOR_ITEMS ||
-              entry.itemId === "elden:golden_seed" ||
-              entry.itemId === "elden:site_of_grace_item",
+            ALL_KNOWN_ELDEN_ITEM_IDS.has(entry.itemId),
             `Unknown elden loot item in ${poolName}: ${entry.itemId}`
           );
         }
@@ -408,10 +571,7 @@ describe("src/definitions/gacha.ts", () => {
         assert.ok(entry.itemId);
         if (entry.itemId.startsWith("elden:")) {
           assert.ok(
-            entry.itemId in WEAPONS ||
-              entry.itemId in ARMOR_ITEMS ||
-              entry.itemId === "elden:golden_seed" ||
-              entry.itemId === "elden:site_of_grace_item",
+            ALL_KNOWN_ELDEN_ITEM_IDS.has(entry.itemId),
             `Unknown elden gacha item: ${entry.itemId}`
           );
         }

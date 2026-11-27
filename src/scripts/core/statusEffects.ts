@@ -3,6 +3,7 @@ import { ELDEN_MOBS } from "../../definitions/mobs.ts";
 import { StatusEffectType } from "../../definitions/weapons.ts";
 import { getStatusBonusMultiplier } from "./stats.ts";
 import { getPlayerStats } from "./storage.ts";
+import { notifyTalismanBleedProc } from "./talismans.ts";
 
 interface EntityStatusRecord {
   bleed: number;
@@ -139,6 +140,7 @@ function triggerBleed(target: Entity, attacker?: Entity): void {
     target.dimension.playSound("random.hurt", loc, { pitch: 0.7, volume: 1.2 });
     if (attacker instanceof Player) {
       attacker.sendMessage(`§c§l[出血発動] §r§c${dmg} ダメージ！`);
+      notifyTalismanBleedProc(attacker);
     }
   } catch {
     // 無視

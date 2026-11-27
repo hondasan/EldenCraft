@@ -1,16 +1,25 @@
-import { Player } from "@minecraft/server";
+import { ItemStack, Player } from "@minecraft/server";
+import { getUpgradeDamageMultiplier } from "../../definitions/items.ts";
 import { StatusEffectType, WeaponDefinition } from "../../definitions/weapons.ts";
 import { EquippedArmorBonus, getEquippedArmorBonus } from "./armor.ts";
 import { PlayerStats, getPlayerStats, setPlayerStats } from "./storage.ts";
+import { EquippedTalismanBonus, getEquippedTalismanBonus } from "./talismans.ts";
+import { getWeaponUpgradeLevel } from "./upgrade.ts";
 
 const MAGIC_WEAPON_IDS = new Set<string>([
   "elden:glintstone_staff",
+  "elden:carian_regal_scepter",
   "elden:dark_moon_greatsword",
+  "elden:royal_greatsword",
+  "elden:deaths_poker",
   "elden:moonveil",
   "elden:sword_of_night_and_flame",
 ]);
 
-const GRAVITY_WEAPON_IDS = new Set<string>(["elden:starscourge_greatsword"]);
+const GRAVITY_WEAPON_IDS = new Set<string>([
+  "elden:starscourge_greatsword",
+  "elden:ruins_greatsword",
+]);
 
 function resolveArmorBonus(armorOrPlayer?: EquippedArmorBonus | Player): EquippedArmorBonus | undefined {
   if (!armorOrPlayer) return undefined;
@@ -18,6 +27,22 @@ function resolveArmorBonus(armorOrPlayer?: EquippedArmorBonus | Player): Equippe
     return getEquippedArmorBonus(armorOrPlayer);
   }
   return armorOrPlayer;
+}
+
+function resolveTalismanBonus(
+  talismanOrPlayer?: EquippedTalismanBonus | Player,
+  armorOrPlayer?: EquippedArmorBonus | Player
+): EquippedTalismanBonus | undefined {
+  if (talismanOrPlayer instanceof Player) {
+    return getEquippedTalismanBonus(talismanOrPlayer);
+  }
+  if (talismanOrPlayer) {
+    return talismanOrPlayer;
+  }
+  if (armorOrPlayer instanceof Player) {
+    return getEquippedTalismanBonus(armorOrPlayer);
+  }
+  return undefined;
 }
 
 export function getNextLevelCost(level: number): number {
@@ -34,13 +59,14 @@ export function addRunes(player: Player, amount: number): PlayerStats {
 export function getEffectivePlayerStats(player: Player): PlayerStats {
   const base = getPlayerStats(player);
   const armor = getEquippedArmorBonus(player);
+  const talisman = getEquippedTalismanBonus(player);
   return {
     level: base.level,
     runes: base.runes,
-    vig: base.vig + armor.vig,
-    str: base.str + armor.str,
-    dex: base.dex + armor.dex,
-    int: base.int + armor.int,
+    vig: base.vig + armor.vig + talisman.vig,
+    str: base.str + armor.str + talisman.str,
+    dex: base.dex + armor.dex + talisman.dex,
+    int: base.int + armor.int + talisman.int,
   };
 }
 
@@ -53,11 +79,13 @@ export function getDodgeCooldownTicks(stats: PlayerStats): number {
 export function getStatusBonusMultiplier(
   stats: PlayerStats,
   armorOrPlayer?: EquippedArmorBonus | Player,
-  statusType?: StatusEffectType
+  statusType?: StatusEffectType,
+  talismanOrPlayer?: EquippedTalismanBonus | Player
 ): number {
   const armor = resolveArmorBonus(armorOrPlayer);
-  const effInt = stats.int + (armor?.int ?? 0);
-  const effDex = stats.dex + (armor?.dex ?? 0);
+  const talisman = resolveTalismanBonus(talismanOrPlayer, armorOrPlayer);
+  const effInt = stats.int + (armor?.int ?? 0) + (talisman?.int ?? 0);
+  const effDex = stats.dex + (armor?.dex ?? 0) + (talisman?.dex ?? 0);
   const intBonus = Math.max(0, effInt - 10);
   const dexBonus = Math.max(0, effDex - 10);
   let mult = 1 + intBonus * 0.015 + dexBonus * 0.008;
@@ -68,33 +96,46 @@ export function getStatusBonusMultiplier(
       mult *= armor.frostMult;
     }
   }
+  if (talisman && statusType === "bleed") {
+    mult *= talisman.bleedMult;
+  }
   return mult;
 }
 
 export function calculateWeaponBonusDamage(
   stats: PlayerStats,
   weapon: WeaponDefinition,
-  armorOrPlayer?: EquippedArmorBonus | Player
+  armorOrPlayer?: EquippedArmorBonus | Player,
+  itemStack?: ItemStack,
+  talismanOrPlayer?: EquippedTalismanBonus | Player
 ): number {
   const armor = resolveArmorBonus(armorOrPlayer);
-  const effStr = stats.str + (armor?.str ?? 0);
-  const effDex = stats.dex + (armor?.dex ?? 0);
-  const effInt = stats.int + (armor?.int ?? 0);
+  const talisman = resolveTalismanBonus(talismanOrPlayer, armorOrPlayer);
+  const effStr = stats.str + (armor?.str ?? 0) + (talisman?.str ?? 0);
+  const effDex = stats.dex + (armor?.dex ?? 0) + (talisman?.dex ?? 0);
+  const effInt = stats.int + (armor?.int ?? 0) + (talisman?.int ?? 0);
 
   const strExtra = Math.max(0, effStr - 10) * weapon.scaling.str * 0.65;
   const dexExtra = Math.max(0, effDex - 10) * weapon.scaling.dex * 0.65;
   const magicMult = armor && MAGIC_WEAPON_IDS.has(weapon.id) ? armor.magicMult : 1.0;
   const intExtra = Math.max(0, effInt - 10) * weapon.scaling.int * 0.65 * magicMult;
-  return Math.round((strExtra + dexExtra + intExtra) * 10) / 10;
+  const rawBonus = strExtra + dexExtra + intExtra;
+  const upgradeMult = getUpgradeDamageMultiplier(getWeaponUpgradeLevel(itemStack));
+  const totalWithUpgrade = (weapon.baseDamage + rawBonus) * upgradeMult;
+  return Math.round((totalWithUpgrade - weapon.baseDamage) * 10) / 10;
 }
 
 export function calculateSkillDamage(
   stats: PlayerStats,
   weapon: WeaponDefinition,
-  armorOrPlayer?: EquippedArmorBonus | Player
+  armorOrPlayer?: EquippedArmorBonus | Player,
+  itemStack?: ItemStack,
+  talismanOrPlayer?: EquippedTalismanBonus | Player
 ): number {
   const armor = resolveArmorBonus(armorOrPlayer);
-  const totalAttack = weapon.baseDamage + calculateWeaponBonusDamage(stats, weapon, armor);
+  const talisman = resolveTalismanBonus(talismanOrPlayer, armorOrPlayer);
+  const totalAttack =
+    weapon.baseDamage + calculateWeaponBonusDamage(stats, weapon, armor, itemStack, talisman);
   let skillMult = weapon.skillDamageMultiplier;
   if (armor) {
     skillMult *= armor.skillDamageMult;
@@ -103,6 +144,16 @@ export function calculateSkillDamage(
     }
     if (GRAVITY_WEAPON_IDS.has(weapon.id)) {
       skillMult *= armor.gravityMult;
+    }
+  }
+  if (talisman) {
+    skillMult *= talisman.skillDamageMult;
+    if (
+      MAGIC_WEAPON_IDS.has(weapon.id) ||
+      weapon.category === "staff" ||
+      weapon.category === "seal"
+    ) {
+      skillMult *= talisman.incantationMagicMult;
     }
   }
   return Math.max(4, Math.round(totalAttack * skillMult));

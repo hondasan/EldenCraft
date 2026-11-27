@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { WEAPON_LIST } from "../src/definitions/weapons.ts";
 import { ARMOR_SET_LIST, ARMOR_ITEM_LIST } from "../src/definitions/armors.ts";
 import { MINION_LIST, BOSS_LIST } from "../src/definitions/mobs.ts";
+import { INCANTATION_LIST, INCANTATION_SCROLLS } from "../src/definitions/incantations.ts";
+import { TALISMAN_LIST } from "../src/definitions/talismans.ts";
+import { CONSUMABLE_RUNES, SPIRIT_ASH_LIST, ELDEN_NPCS } from "../src/definitions/items.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -254,7 +257,7 @@ for (const file of [...bpJsonFiles, ...rpJsonFiles]) {
 }
 
 // ==================================================
-// 3. BP / RP manifest.json 検証 (v3.0.0)
+// 3. BP / RP manifest.json 検証 (v4.0.0)
 // ==================================================
 const bpManifestPath = path.join(BUILD_BP, "manifest.json");
 const rpManifestPath = path.join(BUILD_RP, "manifest.json");
@@ -269,14 +272,14 @@ if (!rpManifest) {
 }
 
 if (bpManifest && rpManifest) {
-  const EXPECTED_VERSION = [3, 0, 0];
+  const EXPECTED_VERSION = [4, 0, 0];
   if (!isExactTuple(bpManifest.header?.version, EXPECTED_VERSION)) {
-    fail(`BP manifest header.version must be [3,0,0], got ${JSON.stringify(bpManifest.header?.version)}`);
+    fail(`BP manifest header.version must be [4,0,0], got ${JSON.stringify(bpManifest.header?.version)}`);
   } else {
     pass();
   }
   if (!isExactTuple(rpManifest.header?.version, EXPECTED_VERSION)) {
-    fail(`RP manifest header.version must be [3,0,0], got ${JSON.stringify(rpManifest.header?.version)}`);
+    fail(`RP manifest header.version must be [4,0,0], got ${JSON.stringify(rpManifest.header?.version)}`);
   } else {
     pass();
   }
@@ -725,17 +728,29 @@ for (const file of rpEntityFiles) {
 }
 
 // ==================================================
-// 6.5 v3.0 コンテンツ網羅チェック (24武器 / 24防具 / 9雑魚 / 9ボス / 9台座 / 64x64アイコン)
+// 6.5 v4.0 コンテンツ網羅チェック (33武器 / 44防具 / 15雑魚 / 9ボス / 8 NPC / 3霊体 / トレント / 祈祷・タリスマン・遺灰・消費ルーン / 64x64アイコン)
 // ==================================================
-if (WEAPON_LIST.length !== 24) fail(`Expected 24 weapons in WEAPON_LIST, got ${WEAPON_LIST.length}`);
+if (WEAPON_LIST.length !== 33) fail(`Expected 33 weapons in WEAPON_LIST, got ${WEAPON_LIST.length}`);
 else pass();
-if (ARMOR_SET_LIST.length !== 6) fail(`Expected 6 armor sets in ARMOR_SET_LIST, got ${ARMOR_SET_LIST.length}`);
+if (ARMOR_SET_LIST.length !== 11) fail(`Expected 11 armor sets in ARMOR_SET_LIST, got ${ARMOR_SET_LIST.length}`);
 else pass();
-if (ARMOR_ITEM_LIST.length !== 24) fail(`Expected 24 armor pieces in ARMOR_ITEM_LIST, got ${ARMOR_ITEM_LIST.length}`);
+if (ARMOR_ITEM_LIST.length !== 44) fail(`Expected 44 armor pieces in ARMOR_ITEM_LIST, got ${ARMOR_ITEM_LIST.length}`);
 else pass();
-if (MINION_LIST.length !== 9) fail(`Expected 9 minions in MINION_LIST, got ${MINION_LIST.length}`);
+if (MINION_LIST.length !== 15) fail(`Expected 15 minions in MINION_LIST, got ${MINION_LIST.length}`);
 else pass();
 if (BOSS_LIST.length !== 9) fail(`Expected 9 bosses in BOSS_LIST, got ${BOSS_LIST.length}`);
+else pass();
+if (ELDEN_NPCS.length !== 8) fail(`Expected 8 NPCs in ELDEN_NPCS, got ${ELDEN_NPCS.length}`);
+else pass();
+if (INCANTATION_LIST.length !== 8) fail(`Expected 8 incantations in INCANTATION_LIST, got ${INCANTATION_LIST.length}`);
+else pass();
+if (INCANTATION_SCROLLS.length !== 6) fail(`Expected 6 incantation scrolls in INCANTATION_SCROLLS, got ${INCANTATION_SCROLLS.length}`);
+else pass();
+if (TALISMAN_LIST.length !== 10) fail(`Expected 10 talismans in TALISMAN_LIST, got ${TALISMAN_LIST.length}`);
+else pass();
+if (CONSUMABLE_RUNES.length !== 4) fail(`Expected 4 consumable runes in CONSUMABLE_RUNES, got ${CONSUMABLE_RUNES.length}`);
+else pass();
+if (SPIRIT_ASH_LIST.length !== 3) fail(`Expected 3 spirit ashes in SPIRIT_ASH_LIST, got ${SPIRIT_ASH_LIST.length}`);
 else pass();
 
 function validateIcon64(iconPngPath, label) {
@@ -753,6 +768,17 @@ for (const w of WEAPON_LIST) {
 
   if (!rpAttachableIds.has(w.id)) fail(`Missing RP attachable for weapon '${w.id}'`);
   else pass();
+
+  const entry = bpItemFilesMap.get(w.id);
+  if (entry) {
+    const comps = entry.item?.components ?? {};
+    const expectedComp = w.id === "elden:golden_order_seal" ? "elden:incantation_seal" : "elden:weapon_skill";
+    if (!(expectedComp in comps)) {
+      fail(`Weapon '${w.id}' (${rel(entry.file)}) missing component '${expectedComp}'`);
+    } else {
+      pass();
+    }
+  }
 
   const iconPng = path.join(BUILD_RP, "textures", "items", `${w.shortId}.png`);
   const tex3dPng = path.join(BUILD_RP, "textures", "models", "weapons", `${w.shortId}_3d.png`);
@@ -824,12 +850,40 @@ for (const coreShortId of [
   "golden_seed",
   "site_of_grace_item",
   "elden_remembrance",
+  "smithing_stone",
+  "torrent_whistle",
+  "spirit_bell",
+  "talisman_pouch",
 ]) {
   const coreId = `elden:${coreShortId}`;
-  if (!bpItemIds.has(coreId)) fail(`Missing BP item definition for core item '${coreId}'`);
+  if (!bpItemIds.has(coreId)) fail(`Missing BP item definition for core/v4 item '${coreId}'`);
   else pass();
   const iconPng = path.join(BUILD_RP, "textures", "items", `${coreShortId}.png`);
-  validateIcon64(iconPng, `core item '${coreId}'`);
+  validateIcon64(iconPng, `core/v4 item '${coreId}'`);
+}
+
+for (const r of CONSUMABLE_RUNES) {
+  if (!bpItemIds.has(r.itemId)) fail(`Missing BP item definition for consumable rune '${r.itemId}'`);
+  else pass();
+  validateIcon64(path.join(BUILD_RP, "textures", "items", `${r.shortId}.png`), `consumable rune '${r.itemId}'`);
+}
+
+for (const t of TALISMAN_LIST) {
+  if (!bpItemIds.has(t.itemId)) fail(`Missing BP item definition for talisman '${t.itemId}'`);
+  else pass();
+  validateIcon64(path.join(BUILD_RP, "textures", "items", `${t.shortId}.png`), `talisman '${t.itemId}'`);
+}
+
+for (const s of INCANTATION_SCROLLS) {
+  if (!bpItemIds.has(s.itemId)) fail(`Missing BP item definition for scroll '${s.itemId}'`);
+  else pass();
+  validateIcon64(path.join(BUILD_RP, "textures", "items", `${s.shortId}.png`), `scroll '${s.itemId}'`);
+}
+
+for (const a of SPIRIT_ASH_LIST) {
+  if (!bpItemIds.has(a.itemId)) fail(`Missing BP item definition for spirit ash '${a.itemId}'`);
+  else pass();
+  validateIcon64(path.join(BUILD_RP, "textures", "items", `${a.shortId}.png`), `spirit ash '${a.itemId}'`);
 }
 
 if (!bpBlockIds.has("elden:site_of_grace")) {
@@ -863,6 +917,67 @@ for (const mob of [...MINION_LIST, ...BOSS_LIST]) {
     } else {
       pass();
     }
+  }
+}
+
+for (const minion of MINION_LIST) {
+  const spawnRuleFile = path.join(BUILD_BP, "spawn_rules", `${minion.shortId}.json`);
+  if (!fs.existsSync(spawnRuleFile)) {
+    fail(`Missing BP spawn_rules for minion '${minion.id}': ${rel(spawnRuleFile)}`);
+  } else {
+    pass();
+  }
+}
+
+for (const npc of ELDEN_NPCS) {
+  if (!bpEntityIds.has(npc.id)) fail(`Missing BP entity definition for NPC '${npc.id}'`);
+  else pass();
+
+  if (!rpEntityIds.has(npc.id)) fail(`Missing RP client_entity definition for NPC '${npc.id}'`);
+  else pass();
+
+  const geoFile = path.join(BUILD_RP, "models", "entity", `${npc.shortId}.geo.json`);
+  const texPng = path.join(BUILD_RP, "textures", "entity", `${npc.shortId}.png`);
+  for (const requiredFile of [geoFile, texPng]) {
+    if (!fs.existsSync(requiredFile)) {
+      fail(`Missing NPC asset for '${npc.id}': ${rel(requiredFile)}`);
+    } else {
+      pass();
+    }
+  }
+}
+
+for (const spirit of SPIRIT_ASH_LIST) {
+  if (!bpEntityIds.has(spirit.entityId)) fail(`Missing BP entity definition for spirit '${spirit.entityId}'`);
+  else pass();
+
+  if (!rpEntityIds.has(spirit.entityId)) fail(`Missing RP client_entity definition for spirit '${spirit.entityId}'`);
+  else pass();
+
+  const geoFile = path.join(BUILD_RP, "models", "entity", `${spirit.entityShortId}.geo.json`);
+  const texPng = path.join(BUILD_RP, "textures", "entity", `${spirit.entityShortId}.png`);
+  for (const requiredFile of [geoFile, texPng]) {
+    if (!fs.existsSync(requiredFile)) {
+      fail(`Missing spirit asset for '${spirit.entityId}': ${rel(requiredFile)}`);
+    } else {
+      pass();
+    }
+  }
+}
+
+// 霊馬トレント (elden:torrent)
+if (!bpEntityIds.has("elden:torrent")) fail("Missing BP entity definition for 'elden:torrent'");
+else pass();
+if (!rpEntityIds.has("elden:torrent")) fail("Missing RP client_entity definition for 'elden:torrent'");
+else pass();
+for (const requiredFile of [
+  path.join(BUILD_RP, "models", "entity", "torrent.geo.json"),
+  path.join(BUILD_RP, "textures", "entity", "torrent.png"),
+]) {
+  if (!fs.existsSync(requiredFile)) {
+    fail(`Missing Torrent asset: ${rel(requiredFile)}`);
+  } else {
+    pass();
   }
 }
 
@@ -926,11 +1041,11 @@ for (const w of WEAPON_LIST) {
 }
 
 // ==================================================
-// 6.7 カスタムパーティクル検証 (31種以上・専用PNG実在確認)
+// 6.7 カスタムパーティクル検証 (37種以上・専用PNG実在確認)
 // ==================================================
 const particleFiles = walkFiles(path.join(BUILD_RP, "particles"), (n) => n.endsWith(".particle.json"));
-if (particleFiles.length < 31) {
-  fail(`Expected at least 31 particle definitions in build/RP/particles, found ${particleFiles.length}`);
+if (particleFiles.length < 37) {
+  fail(`Expected at least 37 particle definitions in build/RP/particles, found ${particleFiles.length}`);
 } else {
   pass();
 }
@@ -977,11 +1092,19 @@ const REQUIRED_V3_CUSTOM_PARTICLES = [
   "elden:scarlet_aeonia",
   "elden:earthshaker_wave",
 ];
-for (const pId of REQUIRED_V3_CUSTOM_PARTICLES) {
+const REQUIRED_V4_CUSTOM_PARTICLES = [
+  "elden:black_flame",
+  "elden:frenzied_flame",
+  "elden:golden_discus",
+  "elden:lightning_spear",
+  "elden:spirit_summon",
+  "elden:rune_shatter",
+];
+for (const pId of [...REQUIRED_V3_CUSTOM_PARTICLES, ...REQUIRED_V4_CUSTOM_PARTICLES]) {
   if (!particleIds.has(pId)) {
-    fail(`Missing v3.0 particle definition: ${pId}`);
+    fail(`Missing required custom particle definition: ${pId}`);
   } else if (!particleCustomTextures.has(pId)) {
-    fail(`v3.0 particle '${pId}' must use a dedicated custom PNG under textures/particle/`);
+    fail(`Custom particle '${pId}' must use a dedicated custom PNG under textures/particle/`);
   } else {
     pass();
   }
@@ -1087,6 +1210,15 @@ const REQUIRED_COMPONENTS = [
   "elden:grace_guidance",
   "elden:site_of_grace",
   "elden:boss_altar",
+  // v4.0 新規8種
+  "elden:consumable_rune",
+  "elden:talisman_item",
+  "elden:talisman_pouch",
+  "elden:incantation_scroll",
+  "elden:incantation_seal",
+  "elden:spirit_bell",
+  "elden:spirit_ash_item",
+  "elden:torrent_whistle",
 ];
 
 if (!fs.existsSync(MAIN_TS)) {

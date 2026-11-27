@@ -1,7 +1,8 @@
-import { Entity, Player, system, Vector3, world } from "@minecraft/server";
+import { Entity, ItemStack, Player, system, Vector3, world } from "@minecraft/server";
 import { ELDEN_MOBS, VANILLA_RUNE_TABLE } from "../../definitions/mobs.ts";
 import { addRunes } from "./stats.ts";
 import { getDroppedRunes, getPlayerStats, setDroppedRunes, setPlayerStats } from "./storage.ts";
+import { getEquippedTalismanBonus } from "./talismans.ts";
 
 const KEY_DROP_SEQ = "elden:lost_rune_seq";
 const KEY_ENTITY_OWNER = "elden:owner_id";
@@ -57,10 +58,63 @@ export function handleEntityDeathRunes(deadEntity: Entity, killer?: Entity): voi
 
   if (!(killer instanceof Player) || !killer.isValid) return;
 
-  addRunes(killer, reward);
+  const talisman = getEquippedTalismanBonus(killer);
+  const finalReward = Math.max(1, Math.round(reward * (talisman.runeMult || 1.0)));
+
+  addRunes(killer, finalReward);
   try {
-    killer.sendMessage(`§e+${reward.toLocaleString()} ルーン獲得`);
+    const scarabTag = talisman.runeMult > 1.0 ? " §6(金のスカラベ)" : "";
+    killer.sendMessage(`§e+${finalReward.toLocaleString()} ルーン獲得${scarabTag}`);
     killer.playSound("random.orb", { pitch: 1.15, volume: 0.65 });
+  } catch {
+    // 無視
+  }
+}
+
+function consumeOneMatchingItem(player: Player, typeId: string): boolean {
+  const inv = player.getComponent("minecraft:inventory")?.container;
+  if (!inv) return false;
+
+  const selectedSlot = player.selectedSlotIndex;
+  const checkSlots: number[] = [];
+  if (selectedSlot >= 0 && selectedSlot < inv.size) {
+    checkSlots.push(selectedSlot);
+  }
+  for (let i = 0; i < inv.size; i++) {
+    if (i !== selectedSlot) checkSlots.push(i);
+  }
+
+  for (const slot of checkSlots) {
+    const stack = inv.getItem(slot);
+    if (!stack || stack.typeId !== typeId) continue;
+    if (stack.amount > 1) {
+      stack.amount -= 1;
+      inv.setItem(slot, stack);
+    } else {
+      inv.setItem(slot, undefined);
+    }
+    return true;
+  }
+  return false;
+}
+
+export function handleConsumableRuneUse(player: Player, itemStack: ItemStack, amount: number): void {
+  if (!player || !player.isValid || !itemStack) return;
+  const grantAmount = Math.max(0, Math.floor(amount));
+  if (grantAmount <= 0) return;
+
+  if (!consumeOneMatchingItem(player, itemStack.typeId)) return;
+
+  addRunes(player, grantAmount);
+  try {
+    player.dimension.spawnParticle("elden:rune_shatter", {
+      x: player.location.x,
+      y: player.location.y + 1.0,
+      z: player.location.z,
+    });
+    player.playSound("random.glass", { pitch: 1.35, volume: 0.85 });
+    player.playSound("random.orb", { pitch: 1.4, volume: 0.9 });
+    player.sendMessage(`§e[黄金のルーン] §f+${grantAmount.toLocaleString()} ルーンを獲得！`);
   } catch {
     // 無視
   }

@@ -1,10 +1,12 @@
-import { Entity, EntityDamageCause, Player, system, world } from "@minecraft/server";
+import { Entity, EntityDamageCause, ItemStack, Player, system, world } from "@minecraft/server";
+import { ARMOR_SETS } from "../../definitions/armors.ts";
 import { ELDEN_MOBS } from "../../definitions/mobs.ts";
 import { WEAPONS, type WeaponDefinition } from "../../definitions/weapons.ts";
-import { getEquippedArmorBonus } from "./armor.ts";
+import { EquippedArmorBonus, getEquippedArmorBonus } from "./armor.ts";
 import { calculateWeaponBonusDamage } from "./stats.ts";
 import { getDamageTakenMultiplier } from "./statusEffects.ts";
 import { getPlayerStats } from "./storage.ts";
+import { getEquippedTalismanBonus } from "./talismans.ts";
 
 interface EntityPoiseRecord {
   poise: number;
@@ -60,14 +62,29 @@ function getOrCreatePoiseRecord(entityId: string): EntityPoiseRecord {
   return rec;
 }
 
-function getHeldWeaponDefinition(player: Player): WeaponDefinition | undefined {
+function getHeldWeaponItem(player: Player): ItemStack | undefined {
   try {
     const inv = player.getComponent("minecraft:inventory")?.container;
-    const held = inv?.getItem(player.selectedSlotIndex);
-    return held ? WEAPONS[held.typeId] : undefined;
+    return inv?.getItem(player.selectedSlotIndex);
   } catch {
     return undefined;
   }
+}
+
+function getHeldWeaponDefinition(player: Player): WeaponDefinition | undefined {
+  const held = getHeldWeaponItem(player);
+  return held ? WEAPONS[held.typeId] : undefined;
+}
+
+function getArmorCritMult(armorBonus: EquippedArmorBonus): number {
+  const direct = (armorBonus as { critMult?: number }).critMult;
+  if (typeof direct === "number") return direct;
+  if (!armorBonus.setId || armorBonus.piecesCount < 2) return 1.0;
+  const raw = ARMOR_SETS[armorBonus.setId]?.setBonus.critMult ?? 1.0;
+  if (raw === 1.0) return 1.0;
+  if (armorBonus.piecesCount >= 4) return raw;
+  const ratio = armorBonus.piecesCount === 3 ? 0.5 : 0.25;
+  return 1 + (raw - 1) * ratio;
 }
 
 export function isStanceBroken(entity: Entity): boolean {
@@ -197,14 +214,19 @@ export function tryExecuteCriticalHit(
   rec.critCooldownUntilTick = now + CRIT_COOLDOWN_TICKS;
   rec.lastPoiseHitTick = now;
 
+  const heldItem = getHeldWeaponItem(player);
   const resolvedWeapon = weapon ?? getHeldWeaponDefinition(player);
   const stats = getPlayerStats(player);
   const armorBonus = getEquippedArmorBonus(player);
+  const talismanBonus = getEquippedTalismanBonus(player);
   const normalAttack = resolvedWeapon
-    ? resolvedWeapon.baseDamage + calculateWeaponBonusDamage(stats, resolvedWeapon, armorBonus)
-    : 4 + Math.max(0, stats.str - 10) * 0.4;
+    ? resolvedWeapon.baseDamage +
+      calculateWeaponBonusDamage(stats, resolvedWeapon, armorBonus, heldItem, talismanBonus)
+    : 4 + Math.max(0, stats.str + armorBonus.str + talismanBonus.str - 10) * 0.4;
 
-  const critMultiplier = 3.2 * (resolvedWeapon?.critMultiplier ?? 1.0);
+  const armorCritMult = getArmorCritMult(armorBonus);
+  const critMultiplier =
+    3.2 * (resolvedWeapon?.critMultiplier ?? 1.0) * talismanBonus.critMult * armorCritMult;
   const takenMult = getDamageTakenMultiplier(target);
   const dmg = Math.max(1, Math.round(normalAttack * critMultiplier * takenMult));
 
@@ -215,6 +237,24 @@ export function tryExecuteCriticalHit(
     });
   } catch {
     return false;
+  }
+
+  if (talismanBonus.critHealRatio > 0) {
+    try {
+      const hpComp = player.getComponent("minecraft:health");
+      if (hpComp) {
+        const heal = hpComp.effectiveMax * talismanBonus.critHealRatio;
+        hpComp.setCurrentValue(Math.min(hpComp.effectiveMax, hpComp.currentValue + heal));
+        player.dimension.spawnParticle("elden:grace_aura", {
+          x: player.location.x,
+          y: player.location.y + 1.0,
+          z: player.location.z,
+        });
+        player.playSound("random.orb", { pitch: 1.55, volume: 0.75 });
+      }
+    } catch {
+      // 無視
+    }
   }
 
   const effectLoc = {
