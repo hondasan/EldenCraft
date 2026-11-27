@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { WEAPON_LIST } from "../src/definitions/weapons.ts";
+import { ARMOR_SET_LIST, ARMOR_ITEM_LIST } from "../src/definitions/armors.ts";
+import { MINION_LIST, BOSS_LIST } from "../src/definitions/mobs.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -59,6 +62,14 @@ function compareSemverTuple(actual, expected) {
   return 0;
 }
 
+function isExactTuple(actual, expected) {
+  return (
+    Array.isArray(actual) &&
+    actual.length === expected.length &&
+    expected.every((v, idx) => Number(actual[idx]) === v)
+  );
+}
+
 function hasKeyRecursive(obj, targetKey) {
   if (!obj || typeof obj !== "object") return false;
   if (Array.isArray(obj)) {
@@ -73,9 +84,10 @@ function hasKeyRecursive(obj, targetKey) {
 
 function resolveRpTextureFile(texPath) {
   const clean = texPath.replace(/\\/g, "/");
-  const candidates = clean.endsWith(".png") || clean.endsWith(".tga")
-    ? [path.join(BUILD_RP, clean)]
-    : [path.join(BUILD_RP, `${clean}.png`), path.join(BUILD_RP, `${clean}.tga`)];
+  const candidates =
+    clean.endsWith(".png") || clean.endsWith(".tga")
+      ? [path.join(BUILD_RP, clean)]
+      : [path.join(BUILD_RP, `${clean}.png`), path.join(BUILD_RP, `${clean}.tga`)];
   return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 
@@ -83,7 +95,11 @@ function extractTexturePaths(entry) {
   if (typeof entry === "string") return [entry];
   if (Array.isArray(entry)) return entry.flatMap(extractTexturePaths);
   if (entry && typeof entry === "object") {
-    if (typeof entry.textures === "string" || Array.isArray(entry.textures) || (entry.textures && typeof entry.textures === "object")) {
+    if (
+      typeof entry.textures === "string" ||
+      Array.isArray(entry.textures) ||
+      (entry.textures && typeof entry.textures === "object")
+    ) {
       return extractTexturePaths(entry.textures);
     }
     if (typeof entry.path === "string") return [entry.path];
@@ -92,11 +108,15 @@ function extractTexturePaths(entry) {
 }
 
 function validatePngFile(filePath) {
+  if (!fs.existsSync(filePath)) {
+    fail(`Missing PNG file: ${rel(filePath)}`);
+    return false;
+  }
   const buf = fs.readFileSync(filePath);
   const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) {
     fail(`PNG signature invalid: ${rel(filePath)}`);
-    return;
+    return false;
   }
 
   let offset = 8;
@@ -107,26 +127,26 @@ function validatePngFile(filePath) {
   while (offset < buf.length) {
     if (offset + 12 > buf.length) {
       fail(`PNG truncated chunk header at offset ${offset}: ${rel(filePath)}`);
-      return;
+      return false;
     }
     const len = buf.readUInt32BE(offset);
     const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
     const nextOffset = offset + 12 + len;
     if (nextOffset > buf.length) {
       fail(`PNG chunk '${type}' length (${len}) exceeds EOF: ${rel(filePath)}`);
-      return;
+      return false;
     }
 
     if (chunkIndex === 0) {
       if (type !== "IHDR" || len !== 13) {
         fail(`PNG first chunk must be 13-byte IHDR (got ${type}, len=${len}): ${rel(filePath)}`);
-        return;
+        return false;
       }
       const width = buf.readUInt32BE(offset + 8);
       const height = buf.readUInt32BE(offset + 12);
       if (width === 0 || height === 0) {
         fail(`PNG invalid dimensions ${width}x${height}: ${rel(filePath)}`);
-        return;
+        return false;
       }
       sawIhdr = true;
     }
@@ -134,12 +154,12 @@ function validatePngFile(filePath) {
     if (type === "IEND") {
       if (len !== 0) {
         fail(`PNG IEND chunk must have length 0 (got ${len}): ${rel(filePath)}`);
-        return;
+        return false;
       }
       sawIend = true;
       if (nextOffset !== buf.length) {
         fail(`PNG contains trailing bytes after IEND: ${rel(filePath)}`);
-        return;
+        return false;
       }
     }
 
@@ -149,9 +169,10 @@ function validatePngFile(filePath) {
 
   if (!sawIhdr || !sawIend) {
     fail(`PNG missing IHDR or IEND chunk (IHDR=${sawIhdr}, IEND=${sawIend}): ${rel(filePath)}`);
-    return;
+    return false;
   }
   pass();
+  return true;
 }
 
 function parseLangFile(filePath) {
@@ -231,7 +252,7 @@ for (const file of [...bpJsonFiles, ...rpJsonFiles]) {
 }
 
 // ==================================================
-// 3. BP / RP manifest.json 検証
+// 3. BP / RP manifest.json 検証 (v2.0.0)
 // ==================================================
 const bpManifestPath = path.join(BUILD_BP, "manifest.json");
 const rpManifestPath = path.join(BUILD_RP, "manifest.json");
@@ -246,6 +267,18 @@ if (!rpManifest) {
 }
 
 if (bpManifest && rpManifest) {
+  const EXPECTED_VERSION = [2, 0, 0];
+  if (!isExactTuple(bpManifest.header?.version, EXPECTED_VERSION)) {
+    fail(`BP manifest header.version must be [2,0,0], got ${JSON.stringify(bpManifest.header?.version)}`);
+  } else {
+    pass();
+  }
+  if (!isExactTuple(rpManifest.header?.version, EXPECTED_VERSION)) {
+    fail(`RP manifest header.version must be [2,0,0], got ${JSON.stringify(rpManifest.header?.version)}`);
+  } else {
+    pass();
+  }
+
   const minEngine = bpManifest.header?.min_engine_version;
   if (compareSemverTuple(minEngine, [1, 21, 90]) < 0) {
     fail(`BP manifest min_engine_version must be >= [1,21,90], got ${JSON.stringify(minEngine)}`);
@@ -384,14 +417,23 @@ for (const rcFile of walkFiles(path.join(BUILD_RP, "render_controllers"), (n) =>
 }
 
 const VANILLA_TEXTURES = new Set(["textures/misc/enchanted_item_glint"]);
-const VANILLA_RENDER_CONTROLLERS = new Set(["controller.render.item_default"]);
+const VANILLA_GEOMETRIES = new Set([
+  "geometry.humanoid.armor.helmet",
+  "geometry.humanoid.armor.chestplate",
+  "geometry.humanoid.armor.leggings",
+  "geometry.humanoid.armor.boots",
+]);
+const VANILLA_RENDER_CONTROLLERS = new Set([
+  "controller.render.item_default",
+  "controller.render.armor",
+]);
 
 // ==================================================
 // 6. 参照整合性チェック (BP Items / Blocks, RP Attachables / Entities)
 // ==================================================
-const bpItemIds = [];
-const bpBlockIds = [];
-const bpEntityIds = [];
+const bpItemIds = new Set();
+const bpBlockIds = new Set();
+const bpEntityIds = new Set();
 const usedCustomComponents = new Set();
 
 for (const file of bpItemFiles) {
@@ -405,7 +447,7 @@ for (const file of bpItemFiles) {
   if (!id) {
     fail(`Missing description.identifier in ${rel(file)}`);
   } else {
-    bpItemIds.push(id);
+    bpItemIds.add(id);
   }
 
   const comps = item.components ?? {};
@@ -456,7 +498,7 @@ for (const file of bpBlockFiles) {
   if (!id) {
     fail(`Missing description.identifier in ${rel(file)}`);
   } else {
-    bpBlockIds.push(id);
+    bpBlockIds.add(id);
   }
 
   const comps = block.components ?? {};
@@ -510,12 +552,13 @@ for (const file of bpEntityFiles) {
   if (!id) {
     fail(`Missing minecraft:entity.description.identifier in ${rel(file)}`);
   } else {
-    bpEntityIds.push(id);
+    bpEntityIds.add(id);
     pass();
   }
 }
 
 // RP Attachables
+const rpAttachableIds = new Set();
 const attachableFiles = walkFiles(path.join(BUILD_RP, "attachables"), (n) => n.endsWith(".json"));
 for (const file of attachableFiles) {
   const data = jsonCache.get(file);
@@ -524,9 +567,12 @@ for (const file of attachableFiles) {
     fail(`Missing minecraft:attachable.description in ${rel(file)}`);
     continue;
   }
+  if (desc.identifier) {
+    rpAttachableIds.add(desc.identifier);
+  }
 
   for (const [k, geoId] of Object.entries(desc.geometry ?? {})) {
-    if (!allGeoIds.has(geoId)) {
+    if (!allGeoIds.has(geoId) && !VANILLA_GEOMETRIES.has(geoId)) {
       fail(`Attachable ${rel(file)} geometry.${k}='${geoId}' not found in RP/models`);
     } else {
       pass();
@@ -575,6 +621,7 @@ for (const file of attachableFiles) {
 }
 
 // RP Entities
+const rpEntityIds = new Set();
 const rpEntityFiles = walkFiles(path.join(BUILD_RP, "entity"), (n) => n.endsWith(".entity.json"));
 for (const file of rpEntityFiles) {
   const data = jsonCache.get(file);
@@ -582,6 +629,9 @@ for (const file of rpEntityFiles) {
   if (!desc) {
     fail(`Missing minecraft:client_entity.description in ${rel(file)}`);
     continue;
+  }
+  if (desc.identifier) {
+    rpEntityIds.add(desc.identifier);
   }
 
   for (const [k, geoId] of Object.entries(desc.geometry ?? {})) {
@@ -631,6 +681,257 @@ for (const file of rpEntityFiles) {
       pass();
     }
   }
+}
+
+// ==================================================
+// 6.5 v2.0 コンテンツ網羅チェック (16武器 / 24防具 / 9雑魚 / 3ボス)
+// ==================================================
+if (WEAPON_LIST.length !== 16) fail(`Expected 16 weapons in WEAPON_LIST, got ${WEAPON_LIST.length}`);
+if (ARMOR_SET_LIST.length !== 6) fail(`Expected 6 armor sets in ARMOR_SET_LIST, got ${ARMOR_SET_LIST.length}`);
+if (ARMOR_ITEM_LIST.length !== 24) fail(`Expected 24 armor pieces in ARMOR_ITEM_LIST, got ${ARMOR_ITEM_LIST.length}`);
+if (MINION_LIST.length !== 9) fail(`Expected 9 minions in MINION_LIST, got ${MINION_LIST.length}`);
+if (BOSS_LIST.length !== 3) fail(`Expected 3 bosses in BOSS_LIST, got ${BOSS_LIST.length}`);
+
+for (const w of WEAPON_LIST) {
+  if (!bpItemIds.has(w.id)) fail(`Missing BP item definition for weapon '${w.id}'`);
+  else pass();
+
+  if (!rpAttachableIds.has(w.id)) fail(`Missing RP attachable for weapon '${w.id}'`);
+  else pass();
+
+  const iconPng = path.join(BUILD_RP, "textures", "items", `${w.shortId}.png`);
+  const tex3dPng = path.join(BUILD_RP, "textures", "models", "weapons", `${w.shortId}_3d.png`);
+  const geoFile = path.join(BUILD_RP, "models", "entity", "weapons", `${w.shortId}.geo.json`);
+
+  for (const requiredFile of [iconPng, tex3dPng, geoFile]) {
+    if (!fs.existsSync(requiredFile)) {
+      fail(`Missing weapon asset for '${w.id}': ${rel(requiredFile)}`);
+    } else {
+      pass();
+    }
+  }
+}
+
+for (const set of ARMOR_SET_LIST) {
+  const layer1 = path.join(BUILD_RP, "textures", "models", "armor", `${set.setId}_layer_1.png`);
+  const layer2 = path.join(BUILD_RP, "textures", "models", "armor", `${set.setId}_layer_2.png`);
+  const helm3d = path.join(BUILD_RP, "textures", "models", "armor", `${set.setId}_helmet_3d.png`);
+  const helmGeo = path.join(BUILD_RP, "models", "entity", "armor", `${set.setId}_helmet.geo.json`);
+  for (const requiredFile of [layer1, layer2, helm3d, helmGeo]) {
+    if (!fs.existsSync(requiredFile)) {
+      fail(`Missing armor set asset for '${set.setId}': ${rel(requiredFile)}`);
+    } else {
+      pass();
+    }
+  }
+}
+
+for (const armor of ARMOR_ITEM_LIST) {
+  if (!bpItemIds.has(armor.id)) fail(`Missing BP item definition for armor '${armor.id}'`);
+  else pass();
+
+  if (!rpAttachableIds.has(armor.id)) fail(`Missing RP attachable for armor '${armor.id}'`);
+  else pass();
+
+  const iconPng = path.join(BUILD_RP, "textures", "items", `${armor.shortId}.png`);
+  if (!fs.existsSync(iconPng)) {
+    fail(`Missing armor icon texture: ${rel(iconPng)}`);
+  } else {
+    pass();
+  }
+}
+
+for (const mob of [...MINION_LIST, ...BOSS_LIST]) {
+  if (!bpEntityIds.has(mob.id)) fail(`Missing BP entity definition for '${mob.id}'`);
+  else pass();
+
+  if (!rpEntityIds.has(mob.id)) fail(`Missing RP client_entity definition for '${mob.id}'`);
+  else pass();
+
+  const geoFile = path.join(BUILD_RP, "models", "entity", `${mob.shortId}.geo.json`);
+  const texPng = path.join(BUILD_RP, "textures", "entity", `${mob.shortId}.png`);
+  for (const requiredFile of [geoFile, texPng]) {
+    if (!fs.existsSync(requiredFile)) {
+      fail(`Missing mob asset for '${mob.id}': ${rel(requiredFile)}`);
+    } else {
+      pass();
+    }
+  }
+}
+
+// ==================================================
+// 6.6 武器手持ちズレ修正の回帰防止チェック
+// ==================================================
+const weaponAnimPath = path.join(BUILD_RP, "animations", "elden_weapons.animation.json");
+const weaponAnimJson = jsonCache.get(weaponAnimPath);
+if (!weaponAnimJson?.animations) {
+  fail(`Missing or invalid ${rel(weaponAnimPath)}`);
+} else {
+  const animKeys = Object.keys(weaponAnimJson.animations);
+  const requiredAnimKeys = [
+    "animation.elden_weapon.hold_third_person",
+    "animation.elden_weapon.hold_first_person",
+    "animation.elden_weapon.swing_first_person",
+  ];
+  for (const animKey of requiredAnimKeys) {
+    if (!weaponAnimJson.animations[animKey]) {
+      fail(`Missing weapon animation '${animKey}' in ${rel(weaponAnimPath)}`);
+    } else {
+      pass();
+    }
+  }
+  for (const animKey of animKeys) {
+    const anim = weaponAnimJson.animations[animKey];
+    const pos = anim?.bones?.rightItem?.position;
+    if (
+      !Array.isArray(pos) ||
+      pos.length !== 3 ||
+      Number(pos[0]) !== 0 ||
+      Number(pos[1]) !== -24 ||
+      Number(pos[2]) !== 0
+    ) {
+      fail(
+        `Weapon animation '${animKey}' bones.rightItem.position must be [0, -24, 0], got ${JSON.stringify(pos)}`
+      );
+    } else {
+      pass();
+    }
+  }
+}
+
+for (const w of WEAPON_LIST) {
+  const geoPath = path.join(BUILD_RP, "models", "entity", "weapons", `${w.shortId}.geo.json`);
+  const geoData = jsonCache.get(geoPath);
+  const geo = Array.isArray(geoData?.["minecraft:geometry"]) ? geoData["minecraft:geometry"][0] : null;
+  const bones = Array.isArray(geo?.bones) ? geo.bones : [];
+  const rightItemBone = bones.find((b) => b.name === "rightItem");
+  const weaponBodyBone = bones.find((b) => b.name === "weapon_body");
+
+  if (!rightItemBone) {
+    fail(`Weapon geometry ${rel(geoPath)} missing bone 'rightItem'`);
+  } else if (!weaponBodyBone || weaponBodyBone.parent !== "rightItem") {
+    fail(
+      `Weapon geometry ${rel(geoPath)} must have child bone 'weapon_body' with parent 'rightItem'`
+    );
+  } else {
+    pass();
+  }
+}
+
+// ==================================================
+// 6.7 カスタムパーティクル検証 (24種以上・専用PNG実在確認)
+// ==================================================
+const particleFiles = walkFiles(path.join(BUILD_RP, "particles"), (n) => n.endsWith(".particle.json"));
+if (particleFiles.length < 24) {
+  fail(`Expected at least 24 particle definitions in build/RP/particles, found ${particleFiles.length}`);
+} else {
+  pass();
+}
+
+for (const pFile of particleFiles) {
+  const data = jsonCache.get(pFile);
+  const desc = data?.particle_effect?.description;
+  const id = desc?.identifier;
+  const tex = desc?.basic_render_parameters?.texture;
+  if (!id || typeof id !== "string") {
+    fail(`Particle missing identifier in ${rel(pFile)}`);
+    continue;
+  }
+  if (!tex || typeof tex !== "string") {
+    fail(`Particle '${id}' (${rel(pFile)}) missing basic_render_parameters.texture`);
+    continue;
+  }
+  if (tex === "textures/particle/particles") {
+    pass();
+    continue;
+  }
+  if (!tex.startsWith("textures/particle/")) {
+    fail(`Custom particle '${id}' texture '${tex}' must reside under textures/particle/`);
+    continue;
+  }
+  const resolved = resolveRpTextureFile(tex);
+  if (!resolved || !resolved.endsWith(".png")) {
+    fail(`Custom particle '${id}' texture missing PNG: RP/${tex}.png`);
+  } else {
+    validatePngFile(resolved);
+  }
+}
+
+// ==================================================
+// 6.8 ロード画面 UI 検証
+// ==================================================
+const uiDefsPath = path.join(BUILD_RP, "ui", "_ui_defs.json");
+const progressScreenPath = path.join(BUILD_RP, "ui", "progress_screen.json");
+const uiTexturePath = path.join(BUILD_RP, "textures", "ui_texture.json");
+const logoPngPath = path.join(BUILD_RP, "textures", "ui", "eldencraft_logo.png");
+const loadingMessagesPath = path.join(BUILD_RP, "texts", "loading_messages.json");
+
+const uiDefs = jsonCache.get(uiDefsPath);
+if (!uiDefs || !Array.isArray(uiDefs.ui_defs) || !uiDefs.ui_defs.includes("ui/progress_screen.json")) {
+  fail(`Missing or invalid ${rel(uiDefsPath)} (must include 'ui/progress_screen.json' in ui_defs)`);
+} else {
+  pass();
+}
+
+const progressScreen = jsonCache.get(progressScreenPath);
+const progressKeys = progressScreen && typeof progressScreen === "object" ? Object.keys(progressScreen) : [];
+const hasWorldLoadingScreen = progressKeys.some(
+  (k) => k === "world_loading_progress_screen" || k.startsWith("world_loading_progress_screen@")
+);
+const hasModalProgressScreen = progressKeys.some(
+  (k) => k === "modal_progress_screen" || k.startsWith("modal_progress_screen@")
+);
+if (
+  !progressScreen ||
+  progressScreen.namespace !== "progress" ||
+  !hasWorldLoadingScreen ||
+  !hasModalProgressScreen
+) {
+  fail(
+    `Missing or invalid ${rel(progressScreenPath)} (must define namespace 'progress', world_loading_progress_screen, and modal_progress_screen)`
+  );
+} else {
+  pass();
+}
+
+const uiTextureJson = jsonCache.get(uiTexturePath);
+if (!uiTextureJson || typeof uiTextureJson !== "object") {
+  fail(`Missing or invalid ${rel(uiTexturePath)}`);
+} else {
+  const uiTexEntries = uiTextureJson.texture_data ?? uiTextureJson;
+  const foundLogoRef = JSON.stringify(uiTextureJson).includes("eldencraft_logo");
+  if (!foundLogoRef) {
+    fail(`${rel(uiTexturePath)} does not reference 'eldencraft_logo'`);
+  } else {
+    pass();
+  }
+  if (uiTexEntries && typeof uiTexEntries === "object") {
+    for (const [k, entry] of Object.entries(uiTexEntries)) {
+      for (const tp of extractTexturePaths(entry)) {
+        if (!resolveRpTextureFile(tp)) {
+          fail(`UI texture '${k}' in ${rel(uiTexturePath)} missing file: RP/${tp}.png`);
+        } else {
+          pass();
+        }
+      }
+    }
+  }
+}
+
+validatePngFile(logoPngPath);
+
+const loadingMessages = jsonCache.get(loadingMessagesPath);
+const loadingMsgList = Array.isArray(loadingMessages)
+  ? loadingMessages
+  : loadingMessages?.loading_messages;
+if (
+  !Array.isArray(loadingMsgList) ||
+  loadingMsgList.length === 0 ||
+  loadingMsgList.some((m) => typeof m !== "string" || m.trim().length === 0)
+) {
+  fail(`Missing or invalid ${rel(loadingMessagesPath)} (must contain non-empty loading_messages strings)`);
+} else {
+  pass();
 }
 
 // ==================================================
@@ -734,14 +1035,22 @@ if (fs.existsSync(DIST_MCADDON)) {
           .map((s) => s.trim())
           .filter(Boolean)
       );
-      for (const requiredEntry of ["BP/manifest.json", "RP/manifest.json", "BP/scripts/main.js"]) {
+      for (const requiredEntry of [
+        "BP/manifest.json",
+        "RP/manifest.json",
+        "BP/scripts/main.js",
+        "RP/ui/_ui_defs.json",
+        "RP/ui/progress_screen.json",
+        "RP/textures/ui/eldencraft_logo.png",
+        "RP/texts/loading_messages.json",
+      ]) {
         if (!entries.has(requiredEntry)) {
           fail(`${rel(DIST_MCADDON)} missing archive entry '${requiredEntry}'`);
         } else {
           pass();
         }
       }
-      if (entries.size < 20) {
+      if (entries.size < 40) {
         warn(`${rel(DIST_MCADDON)} has unusually few entries (${entries.size})`);
       }
     } catch (err) {

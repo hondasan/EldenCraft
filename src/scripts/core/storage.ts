@@ -152,3 +152,17 @@ export function markRuinGenerated(ruinKey: string): void {
     world.setDynamicProperty(KEY_GENERATED_RUINS, JSON.stringify(list));
   }
 }
+
+const KEY_GACHA_PITY = "elden:gacha_pity";
+
+export function getGachaPity(player: Player): number {
+  const raw = player.getDynamicProperty(KEY_GACHA_PITY);
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+    return Math.floor(raw);
+  }
+  return 0;
+}
+
+export function setGachaPity(player: Player, pity: number): void {
+  player.setDynamicProperty(KEY_GACHA_PITY, Math.max(0, Math.floor(pity)));
+}

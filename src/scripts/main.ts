@@ -7,6 +7,7 @@ import { tickStatusEffects } from "./core/statusEffects.ts";
 import { handleEntityDeathRunes, handlePlayerDeathRunes, tickLostRunesPickup } from "./core/runes.ts";
 import { handleGraceInteract, tickGraceParticles } from "./core/grace.ts";
 import { tickHudDisplay } from "./core/hud.ts";
+import { tickArmorSetEffects } from "./core/armor.ts";
 import { handleWeaponHitEntity, handleWeaponUse, tickWeaponEffects } from "./weapons/weaponActions.ts";
 import { handleMinionDeathDrop, handleMinionHitPlayer, tickMinionAI } from "./mobs/mobAI.ts";
 import {
@@ -63,16 +64,30 @@ system.beforeEvents.startup.subscribe(({ itemComponentRegistry, blockComponentRe
   });
 });
 
-// 初回スポーン時配布 & リスポーン時生命力反映
+// 初回スポーン時配布 & 入場タイトル演出 & リスポーン時生命力反映
 world.afterEvents.playerSpawn.subscribe((ev) => {
   const { player, initialSpawn } = ev;
   applyVitalityHealthBoost(player);
 
+  if (initialSpawn) {
+    try {
+      player.onScreenDisplay.setTitle("§6§lELDEN CRAFT", {
+        subtitle: "§e狭間の地へようこそ",
+        fadeInDuration: 15,
+        stayDuration: 55,
+        fadeOutDuration: 20,
+      });
+      player.playSound("mob.wither.spawn", { pitch: 0.7, volume: 0.45 });
+    } catch {
+      // 無視
+    }
+  }
+
   if (!isPlayerInitialized(player)) {
     setPlayerInitialized(player, true);
     giveInitialItemsIfMissing(player, false);
-    player.sendMessage("§6§l[Elden Craft] §r§e狭間の地へようこそ。");
-    player.sendMessage("§7・§e祝福の導き§7 を使用すると次の遺跡／小遺跡の方角へ光が導きます。");
+    player.sendMessage("§6§l[Elden Craft v2.0] §r§e狭間の地へようこそ。");
+    player.sendMessage("§7・§e祝福の導き§7 で遺跡探索、§b祝福メニュー§7 でレベルUP＆§6ルーンガチャ§7 が利用できます。");
     player.sendMessage("§7・§cスニーク＋ジャンプ§7 で無敵回避、武器の§b使用§7で戦技を発動できます。");
   } else if (initialSpawn) {
     updateFlaskLoreOnPlayer(player);
@@ -90,7 +105,6 @@ world.afterEvents.entityHitEntity.subscribe((ev) => {
 world.afterEvents.entityDie.subscribe((ev) => {
   const { deadEntity, damageSource } = ev;
   if (deadEntity.typeId === "minecraft:player") {
-    // Player 判定
     const players = world.getAllPlayers();
     const deadPlayer = players.find((p) => p.id === deadEntity.id);
     if (deadPlayer) {
@@ -127,4 +141,5 @@ system.runInterval(() => {
 
 system.runInterval(() => {
   tickRuinGeneration();
+  tickArmorSetEffects();
 }, 20);

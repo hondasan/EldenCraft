@@ -28,6 +28,7 @@ interface ActiveProjectile {
   speed: number;
   damage: number;
   particle: string;
+  secondaryParticle?: string;
   hitRadius: number;
   ringRadius: number;
   maxRingRadius: number;
@@ -180,6 +181,7 @@ function spawnLinearBolt(
   targetPos: Vector3,
   options: {
     particle: string;
+    secondaryParticle?: string;
     speed: number;
     damage: number;
     hitRadius: number;
@@ -216,6 +218,7 @@ function spawnLinearBolt(
     speed: options.speed,
     damage: options.damage,
     particle: options.particle,
+    secondaryParticle: options.secondaryParticle,
     hitRadius: options.hitRadius,
     ringRadius: 0,
     maxRingRadius: 0,
@@ -303,6 +306,15 @@ function tickMargitAI(boss: Entity, state: BossState, target: Player, nearbyPlay
     }
     const impactCenter = boss.location;
     safeSound(boss.dimension, "random.explode", impactCenter, 0.9, 1.1);
+    safeParticle(boss.dimension, "elden:shockwave_dust", { x: impactCenter.x, y: impactCenter.y + 0.3, z: impactCenter.z });
+    for (let i = 0; i < 4; i++) {
+      const a = (Math.PI * 2 * i) / 4;
+      safeParticle(boss.dimension, "elden:shockwave_dust", {
+        x: impactCenter.x + Math.cos(a) * 2.8,
+        y: impactCenter.y + 0.25,
+        z: impactCenter.z + Math.sin(a) * 2.8,
+      });
+    }
     safeParticle(boss.dimension, "elden:elden_stars", { x: impactCenter.x, y: impactCenter.y + 0.8, z: impactCenter.z });
     safeParticle(boss.dimension, "elden:gravity_wave", { x: impactCenter.x, y: impactCenter.y + 0.5, z: impactCenter.z });
     areaDamageWithKnockback(boss, impactCenter, 5.5, 12, EntityDamageCause.entityAttack, 1.5, 0.45);
@@ -331,8 +343,12 @@ function tickMargitAI(boss: Entity, state: BossState, target: Player, nearbyPlay
         // 無視
       }
       safeSound(boss.dimension, "mob.player.attack.crit", boss.location, 1.2, 1.1);
+      safeParticle(boss.dimension, "elden:slash_arc_gold", {
+        x: boss.location.x + dir.x * 1.6,
+        y: boss.location.y + 1.2,
+        z: boss.location.z + dir.z * 1.6,
+      });
       safeParticle(boss.dimension, "elden:grace_guidance", { x: boss.location.x, y: boss.location.y + 1.2, z: boss.location.z });
-      safeParticle(boss.dimension, "elden:moonveil_slash", { x: boss.location.x + dir.x * 1.6, y: boss.location.y + 1.2, z: boss.location.z + dir.z * 1.6 });
       areaDamageWithKnockback(boss, boss.location, 4.2, 10, EntityDamageCause.entityAttack, 0.85, 0.22);
     }
 
@@ -420,8 +436,14 @@ function tickMalikethAI(boss: Entity, state: BossState, target: Player, nearbyPl
     if (now < state.nextComboTick) return;
     if (state.pendingSkill === "destined_death_slashes") {
       safeSound(boss.dimension, "mob.wither.shoot", boss.location, 1.2, 0.9);
+      safeParticle(boss.dimension, "elden:slash_arc_destined", {
+        x: boss.location.x,
+        y: boss.location.y + 1.5,
+        z: boss.location.z,
+      });
       spawnLinearBolt(boss, target.location, {
-        particle: "elden:destined_death",
+        particle: "elden:slash_arc_destined",
+        secondaryParticle: "elden:destined_death",
         speed: 4.8,
         damage: 11,
         hitRadius: 1.75,
@@ -436,6 +458,11 @@ function tickMalikethAI(boss: Entity, state: BossState, target: Player, nearbyPl
         // 無視
       }
       safeSound(boss.dimension, "mob.player.attack.crit", boss.location, 0.8, 1.15);
+      safeParticle(boss.dimension, "elden:slash_arc_destined", {
+        x: boss.location.x + dir.x * 1.8,
+        y: boss.location.y + 1.3,
+        z: boss.location.z + dir.z * 1.8,
+      });
       safeParticle(boss.dimension, "elden:destined_death", {
         x: boss.location.x + dir.x * 1.8,
         y: boss.location.y + 1.3,
@@ -547,8 +574,14 @@ function tickEldenBeastAI(boss: Entity, state: BossState, target: Player, nearby
     const offsets = [-0.14, 0.14, -0.06, 0.06];
     const idx = 4 - state.comboRemaining;
     safeSound(boss.dimension, "beacon.activate", boss.location, 1.5, 0.9);
+    safeParticle(boss.dimension, "elden:slash_arc_gold", {
+      x: boss.location.x,
+      y: boss.location.y + 1.6,
+      z: boss.location.z,
+    });
     spawnLinearBolt(boss, target.location, {
-      particle: "elden:elden_stars",
+      particle: "elden:golden_wave",
+      secondaryParticle: "elden:slash_arc_gold",
       speed: 4.8,
       damage: 13,
       hitRadius: 1.8,
@@ -678,6 +711,9 @@ function updateActiveEffects(now: number): void {
         };
         if (s === 1) {
           safeParticle(dimension, eff.particle, eff.pos);
+          if (eff.secondaryParticle) {
+            safeParticle(dimension, eff.secondaryParticle, eff.pos);
+          }
         }
         const nearPlayers = getAlivePlayersNear(dimension, eff.pos, eff.hitRadius);
         for (const p of nearPlayers) {

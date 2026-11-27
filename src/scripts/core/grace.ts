@@ -1,6 +1,7 @@
 import { Block, ItemStack, Player, system, world } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { giveInitialItemsIfMissing, refillPlayerFlask, updateFlaskLoreOnPlayer } from "./flask.ts";
+import { openGachaMenu } from "./gacha.ts";
 import { applyVitalityHealthBoost, getNextLevelCost, getStatRankLabel } from "./stats.ts";
 import {
   GracePoint,
@@ -301,6 +302,7 @@ async function openGraceMenu(player: Player, currentGraceId: string): Promise<vo
         `§c聖杯瓶: §f${flask.charges}/${flask.maxCharges} §7| §6黄金の種子: §f${seedCount}個`,
       ].join("\n")
     )
+    .button("§6黄金律の祈願（ルーンガチャ）\n§7ルーンを捧げて★5武器・防具を獲得")
     .button(`① レベルアップ\n§7VIG:${stats.vig} STR:${stats.str} DEX:${stats.dex} INT:${stats.int}`)
     .button(`② ファストトラベル\n§7登録済み祝福 (${graces.length}箇所)`)
     .button(
@@ -316,18 +318,21 @@ async function openGraceMenu(player: Player, currentGraceId: string): Promise<vo
 
   switch (res.selection) {
     case 0:
-      await openLevelUpForm(player, currentGraceId);
+      openGachaMenu(player);
       break;
     case 1:
-      await openFastTravelForm(player, currentGraceId);
+      await openLevelUpForm(player, currentGraceId);
       break;
     case 2:
-      await upgradeFlaskFromGrace(player, currentGraceId);
+      await openFastTravelForm(player, currentGraceId);
       break;
     case 3:
-      await openRenameGraceForm(player, currentGraceId);
+      await upgradeFlaskFromGrace(player, currentGraceId);
       break;
     case 4:
+      await openRenameGraceForm(player, currentGraceId);
+      break;
+    case 5:
       giveInitialItemsIfMissing(player, true);
       player.playSound("random.orb", { pitch: 1.1, volume: 0.8 });
       player.sendMessage("§e初期アイテム（緋雫の聖杯瓶・祝福の導き）の不足分を再支給しました。");

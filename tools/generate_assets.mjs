@@ -2,21 +2,25 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WEAPON_LIST } from "../src/definitions/weapons.ts";
+import { ARMOR_ITEM_LIST } from "../src/definitions/armors.ts";
 import { ELDEN_MOBS } from "../src/definitions/mobs.ts";
 import {
   generatePackIcon,
   generateItemTextures,
   generateWeapon3DTextures,
+  generateArmorLayerTextures,
   generateBlockTextures,
   generateEntityTextures,
 } from "./lib/textures.mjs";
 import {
   buildWeaponGeometries,
+  buildArmorGeometries,
   buildEntityGeometries,
   buildBlockGeometries,
   buildWeaponAnimationsAndControllers,
 } from "./lib/models.mjs";
-import { buildAllParticles } from "./lib/particles.mjs";
+import { buildAllParticles, generateParticleTextures } from "./lib/particles.mjs";
+import { generateUiTextures, buildUiJsonFiles } from "./lib/ui.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -30,7 +34,7 @@ export const BP_DATA_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e02";
 export const BP_SCRIPT_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e03";
 export const RP_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e11";
 export const RP_RES_UUID = "9c3d418a-5e4b-4b2e-9c0e-1a2b3c4d5e12";
-export const PACK_VERSION = [1, 0, 0];
+export const PACK_VERSION = [2, 0, 0];
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -75,7 +79,7 @@ export function generateAllAssets() {
   ensureDir(BUILD_RP);
 
   // ==========================================
-  // 1. Manifests
+  // 1. Manifests (v2.0.0)
   // ==========================================
   writeJson(path.join(BUILD_BP, "manifest.json"), {
     format_version: 2,
@@ -130,7 +134,7 @@ export function generateAllAssets() {
   writeBin(path.join(BUILD_RP, "pack_icon.png"), iconPng);
 
   // ==========================================
-  // 2. BP Items (Custom Components V2: 1.21.90)
+  // 2. BP Items (武器16種 + 防具24種 + コアアイテム5種)
   // ==========================================
   for (const w of WEAPON_LIST) {
     writeJson(path.join(BUILD_BP, "items", `${w.shortId}.json`), {
@@ -156,6 +160,52 @@ export function generateAllAssets() {
             slot: "sword",
           },
           "elden:weapon_skill": {},
+        },
+      },
+    });
+  }
+
+  const ARMOR_ENCHANT_SLOT = {
+    helmet: "armor_head",
+    chestplate: "armor_chest",
+    leggings: "armor_legs",
+    boots: "armor_feet",
+  };
+  const ARMOR_MENU_GROUP = {
+    helmet: "minecraft:itemGroup.name.helmet",
+    chestplate: "minecraft:itemGroup.name.chestplate",
+    leggings: "minecraft:itemGroup.name.leggings",
+    boots: "minecraft:itemGroup.name.boots",
+  };
+
+  for (const armor of ARMOR_ITEM_LIST) {
+    writeJson(path.join(BUILD_BP, "items", `${armor.shortId}.json`), {
+      format_version: "1.21.90",
+      "minecraft:item": {
+        description: {
+          identifier: armor.id,
+          menu_category: {
+            category: "equipment",
+            group: ARMOR_MENU_GROUP[armor.slotKind],
+          },
+        },
+        components: {
+          "minecraft:display_name": {
+            value: `item.${armor.id}.name`,
+          },
+          "minecraft:icon": `elden_${armor.shortId}`,
+          "minecraft:max_stack_size": 1,
+          "minecraft:durability": {
+            max_durability: armor.durability,
+          },
+          "minecraft:wearable": {
+            slot: armor.minecraftSlot,
+            protection: armor.protection,
+          },
+          "minecraft:enchantable": {
+            slot: ARMOR_ENCHANT_SLOT[armor.slotKind],
+            value: 12,
+          },
         },
       },
     });
@@ -335,12 +385,14 @@ export function generateAllAssets() {
   }
 
   // ==========================================
-  // 4. BP Entities & Spawn Rules
+  // 4. BP Entities (雑魚9種 + ボス3体 + 落とし物) & Spawn Rules
   // ==========================================
   for (const mob of Object.values(ELDEN_MOBS)) {
     const components = {
       "minecraft:type_family": {
-        family: mob.isBoss ? ["elden_boss", "elden_mob", "monster", "mob"] : ["elden_minion", "elden_mob", "monster", "mob"],
+        family: mob.isBoss
+          ? ["elden_boss", "elden_mob", "monster", "mob"]
+          : ["elden_minion", "elden_mob", "monster", "mob"],
       },
       "minecraft:health": { value: mob.maxHealth, max: mob.maxHealth },
       "minecraft:collision_box": { width: mob.collisionWidth, height: mob.collisionHeight },
@@ -408,7 +460,6 @@ export function generateAllAssets() {
     });
   }
 
-  // ルーンの落とし物エンティティ
   writeJson(path.join(BUILD_BP, "entities", "lost_runes.json"), {
     format_version: "1.21.0",
     "minecraft:entity": {
@@ -433,25 +484,88 @@ export function generateAllAssets() {
     },
   });
 
-  // 雑魚 3 種の自然スポーンルール
+  // 雑魚 9 種の自然スポーンルール
   const spawnSpecs = [
     {
       id: "elden:banished_knight",
       file: "banished_knight.json",
       weight: 16,
-      biomes: [{ test: "has_biome_tag", operator: "==", value: "plains" }, { test: "has_biome_tag", operator: "==", value: "meadow" }],
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "plains" },
+        { test: "has_biome_tag", operator: "==", value: "meadow" },
+      ],
     },
     {
       id: "elden:omenkiller",
       file: "omenkiller.json",
       weight: 12,
-      biomes: [{ test: "has_biome_tag", operator: "==", value: "forest" }, { test: "has_biome_tag", operator: "==", value: "roofed" }],
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "forest" },
+        { test: "has_biome_tag", operator: "==", value: "roofed" },
+      ],
     },
     {
       id: "elden:cleanrot_knight",
       file: "cleanrot_knight.json",
       weight: 14,
-      biomes: [{ test: "has_biome_tag", operator: "==", value: "swamp" }, { test: "has_biome_tag", operator: "==", value: "mangrove_swamp" }],
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "swamp" },
+        { test: "has_biome_tag", operator: "==", value: "mangrove_swamp" },
+      ],
+    },
+    {
+      id: "elden:crucible_knight",
+      file: "crucible_knight.json",
+      weight: 7,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "taiga" },
+        { test: "has_biome_tag", operator: "==", value: "savanna" },
+      ],
+    },
+    {
+      id: "elden:albinauric",
+      file: "albinauric.json",
+      weight: 14,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "swamp" },
+        { test: "has_biome_tag", operator: "==", value: "river" },
+      ],
+    },
+    {
+      id: "elden:godrick_soldier",
+      file: "godrick_soldier.json",
+      weight: 22,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "plains" },
+        { test: "has_biome_tag", operator: "==", value: "forest" },
+      ],
+    },
+    {
+      id: "elden:glintstone_sorcerer",
+      file: "glintstone_sorcerer.json",
+      weight: 12,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "taiga" },
+        { test: "has_biome_tag", operator: "==", value: "birch" },
+      ],
+    },
+    {
+      id: "elden:black_knife_assassin",
+      file: "black_knife_assassin.json",
+      weight: 8,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "roofed" },
+        { test: "has_biome_tag", operator: "==", value: "taiga" },
+      ],
+    },
+    {
+      id: "elden:living_jar",
+      file: "living_jar.json",
+      weight: 12,
+      biomes: [
+        { test: "has_biome_tag", operator: "==", value: "meadow" },
+        { test: "has_biome_tag", operator: "==", value: "plains" },
+      ],
     },
   ];
 
@@ -478,26 +592,28 @@ export function generateAllAssets() {
   }
 
   // ==========================================
-  // 5. RP Textures & Geometry & Attachables
+  // 5. RP Textures, Geometry, Animations, Attachables, Entities
   // ==========================================
-  const itemTextures = generateItemTextures();
-  for (const [name, buf] of Object.entries(itemTextures)) {
+  for (const [name, buf] of Object.entries(generateItemTextures())) {
     writeBin(path.join(BUILD_RP, "textures", "items", name), buf);
   }
-
-  const weapon3dTextures = generateWeapon3DTextures();
-  for (const [name, buf] of Object.entries(weapon3dTextures)) {
+  for (const [name, buf] of Object.entries(generateWeapon3DTextures())) {
     writeBin(path.join(BUILD_RP, "textures", "models", "weapons", name), buf);
   }
-
-  const blockTextures = generateBlockTextures();
-  for (const [name, buf] of Object.entries(blockTextures)) {
+  for (const [name, buf] of Object.entries(generateArmorLayerTextures())) {
+    writeBin(path.join(BUILD_RP, "textures", "models", "armor", name), buf);
+  }
+  for (const [name, buf] of Object.entries(generateBlockTextures())) {
     writeBin(path.join(BUILD_RP, "textures", "blocks", name), buf);
   }
-
-  const entityTextures = generateEntityTextures();
-  for (const [name, buf] of Object.entries(entityTextures)) {
+  for (const [name, buf] of Object.entries(generateEntityTextures())) {
     writeBin(path.join(BUILD_RP, "textures", "entity", name), buf);
+  }
+  for (const [name, buf] of Object.entries(generateParticleTextures())) {
+    writeBin(path.join(BUILD_RP, "textures", "particle", name), buf);
+  }
+  for (const [name, buf] of Object.entries(generateUiTextures())) {
+    writeBin(path.join(BUILD_RP, "textures", "ui", name), buf);
   }
 
   // item_texture.json & terrain_texture.json
@@ -510,6 +626,9 @@ export function generateAllAssets() {
   };
   for (const w of WEAPON_LIST) {
     itemTextureData[`elden_${w.shortId}`] = { textures: `textures/items/${w.shortId}` };
+  }
+  for (const armor of ARMOR_ITEM_LIST) {
+    itemTextureData[`elden_${armor.shortId}`] = { textures: `textures/items/${armor.shortId}` };
   }
   writeJson(path.join(BUILD_RP, "textures", "item_texture.json"), {
     resource_pack_name: "elden_craft",
@@ -534,6 +653,9 @@ export function generateAllAssets() {
   for (const [name, geo] of Object.entries(buildWeaponGeometries())) {
     writeJson(path.join(BUILD_RP, "models", "entity", "weapons", name), geo);
   }
+  for (const [name, geo] of Object.entries(buildArmorGeometries())) {
+    writeJson(path.join(BUILD_RP, "models", "entity", "armor", name), geo);
+  }
   for (const [name, geo] of Object.entries(buildEntityGeometries())) {
     writeJson(path.join(BUILD_RP, "models", "entity", name), geo);
   }
@@ -553,7 +675,7 @@ export function generateAllAssets() {
     writeJson(path.join(BUILD_RP, "render_controllers", name), obj);
   }
 
-  // Attachables (3D Weapons)
+  // Attachables (3D Weapons: 16種)
   for (const w of WEAPON_LIST) {
     writeJson(path.join(BUILD_RP, "attachables", `${w.shortId}.json`), {
       format_version: "1.10.0",
@@ -586,18 +708,60 @@ export function generateAllAssets() {
     });
   }
 
-  // RP Entities
+  // Attachables (Armor: 24種)
+  for (const armor of ARMOR_ITEM_LIST) {
+    const isHelmet = armor.slotKind === "helmet";
+    const isLeggings = armor.slotKind === "leggings";
+    const texPath = isHelmet
+      ? `textures/models/armor/${armor.setId}_helmet_3d`
+      : isLeggings
+        ? `textures/models/armor/${armor.setId}_layer_2`
+        : `textures/models/armor/${armor.setId}_layer_1`;
+    const geoId = isHelmet
+      ? `geometry.elden_${armor.setId}_helmet`
+      : `geometry.humanoid.armor.${armor.slotKind}`;
+
+    writeJson(path.join(BUILD_RP, "attachables", `${armor.shortId}.json`), {
+      format_version: "1.10.0",
+      "minecraft:attachable": {
+        description: {
+          identifier: armor.id,
+          materials: {
+            default: "armor",
+            enchanted: "armor_enchanted",
+          },
+          textures: {
+            default: texPath,
+            enchanted: "textures/misc/enchanted_item_glint",
+          },
+          geometry: {
+            default: geoId,
+          },
+          render_controllers: ["controller.render.armor"],
+        },
+      },
+    });
+  }
+
+  // RP Entities (雑魚9種 + ボス3体 + 落とし物)
+  const eggColorMap = {
+    banished_knight: { base: "#5e6773", overlay: "#c8b688" },
+    omenkiller: { base: "#362621", overlay: "#b85024" },
+    cleanrot_knight: { base: "#bfa040", overlay: "#8a1c26" },
+    crucible_knight: { base: "#8a4222", overlay: "#d98b48" },
+    albinauric: { base: "#9faab5", overlay: "#3b4a5e" },
+    godrick_soldier: { base: "#3e593b", overlay: "#d9b348" },
+    glintstone_sorcerer: { base: "#1d274d", overlay: "#4de8ff" },
+    black_knife_assassin: { base: "#1f222b", overlay: "#ff3333" },
+    living_jar: { base: "#8c5e3c", overlay: "#b01f26" },
+    margit: { base: "#5c4f44", overlay: "#f2c44e" },
+    maliketh: { base: "#171419", overlay: "#c91c22" },
+    elden_beast: { base: "#101b3d", overlay: "#ffdf70" },
+  };
+
   for (const mob of Object.values(ELDEN_MOBS)) {
     const isBeast = mob.shortId === "elden_beast";
-    const eggColors = {
-      banished_knight: { base: "#5e6773", overlay: "#c8b688" },
-      omenkiller: { base: "#362621", overlay: "#b85024" },
-      cleanrot_knight: { base: "#bfa040", overlay: "#8a1c26" },
-      margit: { base: "#5c4f44", overlay: "#f2c44e" },
-      maliketh: { base: "#171419", overlay: "#c91c22" },
-      elden_beast: { base: "#101b3d", overlay: "#ffdf70" },
-    }[mob.shortId];
-
+    const eggColors = eggColorMap[mob.shortId] ?? { base: "#444444", overlay: "#d4a848" };
     const anims = isBeast
       ? {
           float: "animation.elden_beast.float",
@@ -646,17 +810,24 @@ export function generateAllAssets() {
     },
   });
 
-  // Particles
+  // Particles (24種)
   for (const [name, p] of Object.entries(buildAllParticles())) {
     writeJson(path.join(BUILD_RP, "particles", name), p);
   }
+
+  // UI & ロード画面 (progress_screen, ui_texture, _ui_defs, loading_messages)
+  const { uiTexture, uiDefs, progressScreen, loadingMessages } = buildUiJsonFiles();
+  writeJson(path.join(BUILD_RP, "textures", "ui_texture.json"), uiTexture);
+  writeJson(path.join(BUILD_RP, "ui", "_ui_defs.json"), uiDefs);
+  writeJson(path.join(BUILD_RP, "ui", "progress_screen.json"), progressScreen);
+  writeJson(path.join(BUILD_RP, "texts", "loading_messages.json"), loadingMessages);
 
   // ==========================================
   // 6. Localization (ja_JP & en_US)
   // ==========================================
   const jaLines = [
-    "pack.name=Elden Craft - 狭間の地アドオン",
-    "pack.description=エルデンリング風アクション・祝福・聖杯瓶・3D武器・ボス・遺跡を追加する統合版アドオン",
+    "pack.name=Elden Craft v2.0 - 狭間の地アドオン",
+    "pack.description=全16種の3D武器・防具6シリーズ・9種雑魚＆3大ボス・ルーンガチャ・遺跡探索を追加する統合版アドオン",
     "item.elden:flask_crimson.name=§c緋雫の聖杯瓶",
     "item.elden:grace_guidance.name=§e祝福の導き",
     "item.elden:golden_seed.name=§6黄金の種子",
@@ -669,8 +840,8 @@ export function generateAllAssets() {
     "entity.elden:lost_runes.name=§e落としたルーン",
   ];
   const enLines = [
-    "pack.name=Elden Craft Addon",
-    "pack.description=Elden Ring inspired combat, Sites of Grace, 3D weapons, bosses, and ruins for Bedrock Edition.",
+    "pack.name=Elden Craft v2.0 Addon",
+    "pack.description=Elden Ring inspired combat, 16 3D weapons, 6 armor sets, 9 mobs, 3 bosses, rune gacha, and ruins for Bedrock Edition.",
     "item.elden:flask_crimson.name=§cFlask of Crimson Tears",
     "item.elden:grace_guidance.name=§eGuidance of Grace",
     "item.elden:golden_seed.name=§6Golden Seed",
@@ -684,8 +855,14 @@ export function generateAllAssets() {
   ];
 
   for (const w of WEAPON_LIST) {
-    jaLines.push(`item.${w.id}.name=§b${w.nameJa}`);
-    enLines.push(`item.${w.id}.name=§b${w.nameEn}`);
+    const color = w.rarityTier === 3 ? "§6" : w.rarityTier === 2 ? "§d" : "§b";
+    jaLines.push(`item.${w.id}.name=${color}${w.nameJa}`);
+    enLines.push(`item.${w.id}.name=${color}${w.nameEn}`);
+  }
+  for (const armor of ARMOR_ITEM_LIST) {
+    const color = armor.rarity === 5 ? "§6" : "§b";
+    jaLines.push(`item.${armor.id}.name=${color}${armor.nameJa}`);
+    enLines.push(`item.${armor.id}.name=${color}${armor.nameEn}`);
   }
   for (const mob of Object.values(ELDEN_MOBS)) {
     jaLines.push(`entity.${mob.id}.name=${mob.nameJa}`);

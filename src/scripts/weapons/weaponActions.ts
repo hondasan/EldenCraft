@@ -9,12 +9,18 @@ import {
   world,
 } from "@minecraft/server";
 import { WEAPONS, WeaponDefinition } from "../../definitions/weapons.ts";
-import { calculateSkillDamage, calculateWeaponBonusDamage } from "../core/stats.ts";
+import { EquippedArmorBonus, getEquippedArmorBonus } from "../core/armor.ts";
+import {
+  calculateSkillDamage,
+  calculateWeaponBonusDamage,
+  getStatusBonusMultiplier,
+} from "../core/stats.ts";
 import { applyStatusBuildup, getDamageTakenMultiplier } from "../core/statusEffects.ts";
 import { getPlayerStats } from "../core/storage.ts";
 
 const TICKS_PER_SEC = 20;
 const ALT_STAFF_COOLDOWN_KEY = "elden:glintstone_staff:alt";
+const ALT_NIGHT_FLAME_COOLDOWN_KEY = "elden:sword_of_night_and_flame:alt";
 
 const weaponCooldownUntil = new Map<string, number>();
 
@@ -29,6 +35,7 @@ interface RotFogZoneState {
   center: Vector3;
   endTick: number;
   lastDamageTick: number;
+  armorBonus: EquippedArmorBonus;
 }
 
 interface GlintstoneBoltState {
@@ -46,10 +53,34 @@ interface GreataxeLeapState {
   damage: number;
 }
 
+interface GoldenWaveState {
+  ownerId: string;
+  dimensionId: string;
+  origin: Vector3;
+  horizDir: { x: number; z: number };
+  step: number;
+  maxSteps: number;
+  damage: number;
+  hitIds: Set<string>;
+}
+
+interface DestinedDeathSphereState {
+  ownerId: string;
+  dimensionId: string;
+  center: Vector3;
+  endTick: number;
+  lastHitTick: number;
+  damage: number;
+  status?: WeaponDefinition["skillStatus"];
+  armorBonus: EquippedArmorBonus;
+}
+
 const activeCometBeams: CometAzurBeamState[] = [];
 const activeRotZones: RotFogZoneState[] = [];
 const activeGlintstoneBolts: GlintstoneBoltState[] = [];
 const activeGreataxeLeaps: GreataxeLeapState[] = [];
+const activeGoldenWaves: GoldenWaveState[] = [];
+const activeDestinedSpheres: DestinedDeathSphereState[] = [];
 
 function getCooldownKey(playerId: string, weaponId: string): string {
   return `${playerId}:${weaponId}`;
@@ -122,12 +153,27 @@ function getEntityCenter(entity: Entity): Vector3 {
   };
 }
 
+function applyWeaponStatusWithArmor(
+  attacker: Player,
+  target: Entity,
+  status: NonNullable<WeaponDefinition["skillStatus"]>,
+  armorBonus?: EquippedArmorBonus
+): void {
+  const armor = armorBonus ?? getEquippedArmorBonus(attacker);
+  const rawStats = getPlayerStats(attacker);
+  const baseMult = getStatusBonusMultiplier(rawStats);
+  const fullMult = getStatusBonusMultiplier(rawStats, armor, status.type);
+  const ratio = baseMult > 0 ? fullMult / baseMult : 1.0;
+  applyStatusBuildup(target, status.type, status.amount * ratio, attacker);
+}
+
 function applySkillHit(
   attacker: Player,
   target: Entity,
   baseDamage: number,
   cause: EntityDamageCause,
-  status?: WeaponDefinition["skillStatus"]
+  status?: WeaponDefinition["skillStatus"],
+  armorBonus?: EquippedArmorBonus
 ): boolean {
   if (!isValidCombatTarget(target, attacker)) return false;
   const dmg = Math.max(1, Math.round(baseDamage * getDamageTakenMultiplier(target)));
@@ -137,7 +183,7 @@ function applySkillHit(
       damagingEntity: attacker,
     });
     if (status) {
-      applyStatusBuildup(target, status.type, status.amount, attacker);
+      applyWeaponStatusWithArmor(attacker, target, status, armorBonus);
     }
     return true;
   } catch {
@@ -148,6 +194,14 @@ function applySkillHit(
 function safeKnockback(entity: Entity, x: number, z: number, vertical: number): void {
   try {
     entity.applyKnockback({ x, z }, vertical);
+  } catch {
+    // 無視
+  }
+}
+
+function safeSpawnParticle(dimension: Dimension, particleId: string, location: Vector3): void {
+  try {
+    dimension.spawnParticle(particleId, location);
   } catch {
     // 無視
   }
@@ -176,6 +230,44 @@ function spawnParticleLine(
   }
 }
 
+function spawnWideSlashArcLine(
+  dimension: Dimension,
+  arcParticleId: string,
+  trailParticleId: string,
+  start: Vector3,
+  dir: Vector3,
+  range: number,
+  stepMeters: number,
+  arcSpreadMeters: number
+): void {
+  const horiz = normalizeXZ(dir);
+  const rightX = -horiz.z;
+  const rightZ = horiz.x;
+  const steps = Math.max(1, Math.floor(range / stepMeters));
+
+  for (let i = 1; i <= steps; i++) {
+    const dist = i * stepMeters;
+    const cx = start.x + dir.x * dist;
+    const cy = start.y + dir.y * dist;
+    const cz = start.z + dir.z * dist;
+
+    safeSpawnParticle(dimension, trailParticleId, { x: cx, y: cy, z: cz });
+    if (i % 2 === 1) {
+      safeSpawnParticle(dimension, arcParticleId, { x: cx, y: cy, z: cz });
+      safeSpawnParticle(dimension, arcParticleId, {
+        x: cx + rightX * arcSpreadMeters,
+        y: cy,
+        z: cz + rightZ * arcSpreadMeters,
+      });
+      safeSpawnParticle(dimension, arcParticleId, {
+        x: cx - rightX * arcSpreadMeters,
+        y: cy,
+        z: cz - rightZ * arcSpreadMeters,
+      });
+    }
+  }
+}
+
 function getPlayerHeldWeaponItem(player: Player): ItemStack | undefined {
   try {
     const inv = player.getComponent("minecraft:inventory")?.container;
@@ -196,9 +288,10 @@ export function handleWeaponHitEntity(attacker: Entity, target: Entity, itemStac
   if (!weapon) return;
 
   const stats = getPlayerStats(attacker);
-  const bonusDamage = calculateWeaponBonusDamage(stats, weapon);
+  const armorBonus = getEquippedArmorBonus(attacker);
+  const bonusDamage = calculateWeaponBonusDamage(stats, weapon, armorBonus);
   const takenMult = getDamageTakenMultiplier(target);
-  // バニラ近接分の baseDamage に加え、能力補正＋凍傷1.2倍倍率の差分を追加ダメージとして適用
+  // バニラ近接分の baseDamage に加え、能力補正＋防具補正＋凍傷1.2倍倍率の差分を追加ダメージとして適用
   const extraDamage = (weapon.baseDamage + bonusDamage) * takenMult - weapon.baseDamage;
 
   if (extraDamage >= 0.5) {
@@ -213,11 +306,16 @@ export function handleWeaponHitEntity(attacker: Entity, target: Entity, itemStac
   }
 
   if (weapon.hitStatus) {
-    applyStatusBuildup(target, weapon.hitStatus.type, weapon.hitStatus.amount, attacker);
+    applyWeaponStatusWithArmor(attacker, target, weapon.hitStatus, armorBonus);
   }
 }
 
-function castMoonveil(player: Player, weapon: WeaponDefinition, skillDamage: number): void {
+function castMoonveil(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
   const origin = player.getHeadLocation();
   const start: Vector3 = { x: origin.x, y: origin.y - 0.25, z: origin.z };
   const dir = normalize3(player.getViewDirection());
@@ -228,7 +326,16 @@ function castMoonveil(player: Player, weapon: WeaponDefinition, skillDamage: num
     z: start.z + dir.z * range,
   };
 
-  spawnParticleLine(player.dimension, "elden:moonveil_slash", start, dir, range, 1.3);
+  spawnWideSlashArcLine(
+    player.dimension,
+    "elden:slash_arc_cyan",
+    "elden:moonveil_slash",
+    start,
+    dir,
+    range,
+    1.3,
+    1.1
+  );
   try {
     player.playSound("item.trident.throw", { pitch: 1.35, volume: 1.0 });
     player.playSound("random.orb", { pitch: 1.6, volume: 0.7 });
@@ -245,15 +352,20 @@ function castMoonveil(player: Player, weapon: WeaponDefinition, skillDamage: num
   for (const target of candidates) {
     if (!isValidCombatTarget(target, player)) continue;
     const dist = distancePointToSegment(getEntityCenter(target), start, end);
-    if (dist <= 1.85) {
-      if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus)) {
+    if (dist <= 2.1) {
+      if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus)) {
         safeKnockback(target, horiz.x * 0.65, horiz.z * 0.65, 0.25);
       }
     }
   }
 }
 
-function castRiversOfBlood(player: Player, weapon: WeaponDefinition, skillDamage: number): void {
+function castRiversOfBlood(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
   const slashDelays = [0, 6, 12];
   for (let idx = 0; idx < slashDelays.length; idx++) {
     const delay = slashDelays[idx];
@@ -263,7 +375,7 @@ function castRiversOfBlood(player: Player, weapon: WeaponDefinition, skillDamage
       const head = player.getHeadLocation();
       const start: Vector3 = { x: head.x, y: head.y - 0.3, z: head.z };
       const dir = normalize3(player.getViewDirection());
-      const range = 7.0;
+      const range = 7.5;
       const end: Vector3 = {
         x: start.x + dir.x * range,
         y: start.y + dir.y * range,
@@ -271,7 +383,16 @@ function castRiversOfBlood(player: Player, weapon: WeaponDefinition, skillDamage
       };
       const horiz = normalizeXZ(dir);
 
-      spawnParticleLine(player.dimension, "elden:blood_slash", start, dir, range, 1.2);
+      spawnWideSlashArcLine(
+        player.dimension,
+        "elden:slash_arc_crimson",
+        "elden:blood_slash",
+        start,
+        dir,
+        range,
+        1.2,
+        0.95
+      );
       try {
         player.playSound("item.trident.riptide_2", { pitch: 1.2 + idx * 0.12, volume: 0.9 });
       } catch {
@@ -286,8 +407,8 @@ function castRiversOfBlood(player: Player, weapon: WeaponDefinition, skillDamage
       for (const target of candidates) {
         if (!isValidCombatTarget(target, player)) continue;
         const dist = distancePointToSegment(getEntityCenter(target), start, end);
-        if (dist <= 2.2) {
-          if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus)) {
+        if (dist <= 2.3) {
+          if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus)) {
             safeKnockback(target, horiz.x * 0.45, horiz.z * 0.45, 0.16);
           }
         }
@@ -296,7 +417,12 @@ function castRiversOfBlood(player: Player, weapon: WeaponDefinition, skillDamage
   }
 }
 
-function castDarkMoonGreatsword(player: Player, weapon: WeaponDefinition, skillDamage: number): void {
+function castDarkMoonGreatsword(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
   const head = player.getHeadLocation();
   const start: Vector3 = { x: head.x, y: head.y - 0.25, z: head.z };
   const dir = normalize3(player.getViewDirection());
@@ -308,7 +434,16 @@ function castDarkMoonGreatsword(player: Player, weapon: WeaponDefinition, skillD
   };
   const horiz = normalizeXZ(dir);
 
-  spawnParticleLine(player.dimension, "elden:frost_burst", start, dir, range, 1.4);
+  spawnWideSlashArcLine(
+    player.dimension,
+    "elden:slash_arc_frost",
+    "elden:frost_burst",
+    start,
+    dir,
+    range,
+    1.4,
+    1.15
+  );
   try {
     player.playSound("random.glass", { pitch: 0.85, volume: 1.0 });
     player.playSound("item.trident.throw", { pitch: 0.9, volume: 0.9 });
@@ -324,8 +459,8 @@ function castDarkMoonGreatsword(player: Player, weapon: WeaponDefinition, skillD
   for (const target of candidates) {
     if (!isValidCombatTarget(target, player)) continue;
     const dist = distancePointToSegment(getEntityCenter(target), start, end);
-    if (dist <= 2.1) {
-      if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus)) {
+    if (dist <= 2.2) {
+      if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus)) {
         safeKnockback(target, horiz.x * 0.75, horiz.z * 0.75, 0.3);
       }
     }
@@ -336,9 +471,10 @@ function castStarscourgeGreatsword(player: Player, skillDamage: number): void {
   const origin: Vector3 = { ...player.location };
   const dim = player.dimension;
 
-  // 第1段: 半径10m引き寄せ
+  // 第1段: 半径10m引き寄せ＋重力輪収束
+  safeSpawnParticle(dim, "elden:gravity_ring", { x: origin.x, y: origin.y + 0.8, z: origin.z });
+  safeSpawnParticle(dim, "elden:gravity_wave", { x: origin.x, y: origin.y + 1.1, z: origin.z });
   try {
-    dim.spawnParticle("elden:gravity_wave", { x: origin.x, y: origin.y + 1.0, z: origin.z });
     player.playSound("mob.endermen.portal", { pitch: 0.65, volume: 1.1 });
   } catch {
     // 無視
@@ -356,6 +492,7 @@ function castStarscourgeGreatsword(player: Player, skillDamage: number): void {
     const dz = origin.z - target.location.z;
     const dist = Math.hypot(dx, dz) || 1;
     const strength = Math.min(2.2, 0.7 + dist * 0.16);
+    safeSpawnParticle(dim, "elden:gravity_ring", getEntityCenter(target));
     applySkillHit(player, target, pullDamage, EntityDamageCause.magic);
     safeKnockback(target, (dx / dist) * strength, (dz / dist) * strength, 0.35);
   }
@@ -366,9 +503,10 @@ function castStarscourgeGreatsword(player: Player, skillDamage: number): void {
     const center: Vector3 = { ...player.location };
     const burstDim = player.dimension;
 
+    safeSpawnParticle(burstDim, "elden:gravity_ring", { x: center.x, y: center.y + 0.4, z: center.z });
+    safeSpawnParticle(burstDim, "elden:gravity_wave", { x: center.x, y: center.y + 0.9, z: center.z });
+    safeSpawnParticle(burstDim, "elden:gravity_wave", { x: center.x, y: center.y + 1.6, z: center.z });
     try {
-      burstDim.spawnParticle("elden:gravity_wave", { x: center.x, y: center.y + 0.8, z: center.z });
-      burstDim.spawnParticle("elden:gravity_wave", { x: center.x, y: center.y + 1.5, z: center.z });
       player.playSound("random.explode", { pitch: 0.7, volume: 1.0 });
     } catch {
       // 無視
@@ -389,7 +527,12 @@ function castStarscourgeGreatsword(player: Player, skillDamage: number): void {
   }, 10);
 }
 
-function castHandOfMalenia(player: Player, weapon: WeaponDefinition, skillDamage: number): void {
+function castHandOfMalenia(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
   const stageDelays = [0, 8, 16];
 
   for (let idx = 0; idx < stageDelays.length; idx++) {
@@ -401,13 +544,15 @@ function castHandOfMalenia(player: Player, weapon: WeaponDefinition, skillDamage
       safeKnockback(player, horiz.x * 1.45, horiz.z * 1.45, 0.18);
 
       const center: Vector3 = { x: player.location.x, y: player.location.y + 1.0, z: player.location.z };
+      const slashPos: Vector3 = {
+        x: center.x + horiz.x * 1.6,
+        y: center.y,
+        z: center.z + horiz.z * 1.6,
+      };
+      safeSpawnParticle(player.dimension, "elden:dodge_trail", center);
+      safeSpawnParticle(player.dimension, "elden:slash_arc_gold", slashPos);
+      safeSpawnParticle(player.dimension, "elden:blood_slash", slashPos);
       try {
-        player.dimension.spawnParticle("elden:dodge_trail", center);
-        player.dimension.spawnParticle("elden:blood_slash", {
-          x: center.x + horiz.x * 1.5,
-          y: center.y,
-          z: center.z + horiz.z * 1.5,
-        });
         player.playSound("item.trident.riptide_3", { pitch: 1.25 + idx * 0.1, volume: 0.95 });
       } catch {
         // 無視
@@ -419,7 +564,7 @@ function castHandOfMalenia(player: Player, weapon: WeaponDefinition, skillDamage
       });
       for (const target of targets) {
         if (!isValidCombatTarget(target, player)) continue;
-        if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus)) {
+        if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus)) {
           safeKnockback(target, horiz.x * 0.35, horiz.z * 0.35, 0.12);
         }
       }
@@ -437,7 +582,6 @@ function castGlintstoneStaff(player: Player, weapon: WeaponDefinition, skillDama
     }
 
     setCooldown(player, ALT_STAFF_COOLDOWN_KEY, weapon.altSkillCooldownSec ?? 10.0);
-    // 既存ビームがあれば上書き延長
     const existing = activeCometBeams.find((b) => b.playerId === player.id);
     if (existing) {
       existing.endTick = system.currentTick + 60;
@@ -475,8 +619,8 @@ function castGlintstoneStaff(player: Player, weapon: WeaponDefinition, skillDama
     damage: skillDamage,
   });
 
+  safeSpawnParticle(player.dimension, "elden:glintstone_beam", startPos);
   try {
-    player.dimension.spawnParticle("elden:glintstone_beam", startPos);
     player.playSound("random.orb", { pitch: 1.5, volume: 0.85 });
   } catch {
     // 無視
@@ -484,7 +628,12 @@ function castGlintstoneStaff(player: Player, weapon: WeaponDefinition, skillDama
   return true;
 }
 
-function castAntspurRapier(player: Player, weapon: WeaponDefinition, skillDamage: number): void {
+function castAntspurRapier(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
   const head = player.getHeadLocation();
   const dir = normalize3(player.getViewDirection());
   const horiz = normalizeXZ(dir);
@@ -500,6 +649,11 @@ function castAntspurRapier(player: Player, weapon: WeaponDefinition, skillDamage
   };
 
   spawnParticleLine(player.dimension, "elden:rot_spore", start, dir, range, 1.3);
+  safeSpawnParticle(player.dimension, "elden:rot_blossom", {
+    x: player.location.x + horiz.x * 3.0,
+    y: player.location.y + 0.6,
+    z: player.location.z + horiz.z * 3.0,
+  });
   try {
     player.playSound("item.trident.throw", { pitch: 1.2, volume: 0.9 });
     player.playSound("mob.witch.ambient", { pitch: 0.9, volume: 0.7 });
@@ -516,7 +670,7 @@ function castAntspurRapier(player: Player, weapon: WeaponDefinition, skillDamage
     if (!isValidCombatTarget(target, player)) continue;
     const dist = distancePointToSegment(getEntityCenter(target), start, end);
     if (dist <= 1.7) {
-      applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus);
+      applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus);
     }
   }
 
@@ -532,6 +686,7 @@ function castAntspurRapier(player: Player, weapon: WeaponDefinition, skillDamage
     center: fogCenter,
     endTick: system.currentTick + 80,
     lastDamageTick: system.currentTick,
+    armorBonus,
   });
 }
 
@@ -552,17 +707,491 @@ function castExecutionersGreataxe(player: Player, skillDamage: number): void {
   });
 }
 
+function castBlasphemousBlade(player: Player, skillDamage: number): void {
+  const origin: Vector3 = { x: player.location.x, y: player.location.y + 0.45, z: player.location.z };
+  const horiz = normalizeXZ(player.getViewDirection());
+  const dim = player.dimension;
+  const hitIds = new Set<string>();
+  let totalHealed = 0;
+
+  try {
+    player.playSound("mob.blaze.shoot", { pitch: 0.75, volume: 1.0 });
+    player.playSound("random.explode", { pitch: 0.65, volume: 0.7 });
+  } catch {
+    // 無視
+  }
+
+  // 前方16mを4段階(各4m)で地面を這う直線炎波として前進掃討
+  const stepDelays = [0, 2, 4, 6];
+  for (let s = 0; s < stepDelays.length; s++) {
+    system.runTimeout(() => {
+      if (!player.isValid) return;
+
+      const segStartDist = s * 4;
+      const segEndDist = (s + 1) * 4;
+      const segStart: Vector3 = {
+        x: origin.x + horiz.x * segStartDist,
+        y: origin.y,
+        z: origin.z + horiz.z * segStartDist,
+      };
+      const segEnd: Vector3 = {
+        x: origin.x + horiz.x * segEndDist,
+        y: origin.y,
+        z: origin.z + horiz.z * segEndDist,
+      };
+
+      for (let d = segStartDist + 0.8; d <= segEndDist; d += 1.05) {
+        safeSpawnParticle(dim, "elden:blasphemous_flame", {
+          x: origin.x + horiz.x * d,
+          y: origin.y,
+          z: origin.z + horiz.z * d,
+        });
+      }
+
+      let candidates: Entity[] = [];
+      try {
+        candidates = dim.getEntities({
+          location: segEnd,
+          maxDistance: 4.8,
+        });
+      } catch {
+        return;
+      }
+
+      const hpComp = player.getComponent("minecraft:health");
+      const maxHp = hpComp ? hpComp.effectiveMax : 20;
+      const maxHealPerCast = maxHp * 0.3;
+      const perHitHeal = maxHp * 0.12;
+
+      for (const target of candidates) {
+        if (hitIds.has(target.id) || !isValidCombatTarget(target, player)) continue;
+        const center = getEntityCenter(target);
+        const dist = distancePointToSegment(
+          { x: center.x, y: origin.y, z: center.z },
+          segStart,
+          segEnd
+        );
+        if (dist <= 2.1 && Math.abs(target.location.y - origin.y) <= 2.5) {
+          hitIds.add(target.id);
+          if (applySkillHit(player, target, skillDamage, EntityDamageCause.fire)) {
+            safeKnockback(target, horiz.x * 0.65, horiz.z * 0.65, 0.25);
+            try {
+              target.setOnFire(3, true);
+            } catch {
+              // 無視
+            }
+            if (hpComp && totalHealed < maxHealPerCast) {
+              const heal = Math.min(perHitHeal, maxHealPerCast - totalHealed);
+              totalHealed += heal;
+              hpComp.setCurrentValue(Math.min(maxHp, hpComp.currentValue + heal));
+              safeSpawnParticle(dim, "elden:blood_slash", {
+                x: player.location.x,
+                y: player.location.y + 1.0,
+                z: player.location.z,
+              });
+            }
+          }
+        }
+      }
+    }, stepDelays[s]);
+  }
+}
+
+function castSacredRelicSword(player: Player, skillDamage: number): void {
+  const horiz = normalizeXZ(player.getViewDirection());
+  const origin: Vector3 = {
+    x: player.location.x + horiz.x * 1.5,
+    y: player.location.y + 0.7,
+    z: player.location.z + horiz.z * 1.5,
+  };
+
+  try {
+    player.playSound("beacon.activate", { pitch: 1.25, volume: 1.0 });
+    player.playSound("item.trident.throw", { pitch: 0.8, volume: 0.9 });
+  } catch {
+    // 無視
+  }
+
+  activeGoldenWaves.push({
+    ownerId: player.id,
+    dimensionId: player.dimension.id,
+    origin,
+    horizDir: horiz,
+    step: 0,
+    maxSteps: 5, // 5段階 × 4m = 前方20m
+    damage: skillDamage,
+    hitIds: new Set<string>(),
+  });
+}
+
+function castMalikethsBlackBlade(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
+  const horiz = normalizeXZ(player.getViewDirection());
+  safeKnockback(player, horiz.x * 1.35, horiz.z * 1.35, 0.36);
+
+  const sphereCenter: Vector3 = {
+    x: player.location.x + horiz.x * 4.5,
+    y: player.location.y + 1.0,
+    z: player.location.z + horiz.z * 4.5,
+  };
+
+  safeSpawnParticle(player.dimension, "elden:slash_arc_destined", sphereCenter);
+  safeSpawnParticle(player.dimension, "elden:destined_death", sphereCenter);
+  try {
+    player.playSound("mob.wither.shoot", { pitch: 0.75, volume: 1.0 });
+    player.playSound("item.trident.riptide_3", { pitch: 0.85, volume: 0.9 });
+  } catch {
+    // 無視
+  }
+
+  // 初撃斬り込み
+  const initialTargets = player.dimension.getEntities({
+    location: sphereCenter,
+    maxDistance: 4.0,
+  });
+  for (const target of initialTargets) {
+    if (!isValidCombatTarget(target, player)) continue;
+    applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus);
+  }
+
+  // 2秒間(40 tick)持続する赤黒斬撃球体を登録
+  activeDestinedSpheres.push({
+    ownerId: player.id,
+    dimensionId: player.dimension.id,
+    center: sphereCenter,
+    endTick: system.currentTick + 40,
+    lastHitTick: system.currentTick,
+    damage: Math.max(4, Math.round(skillDamage * 0.65)),
+    status: weapon.skillStatus,
+    armorBonus,
+  });
+}
+
+function castMohgwynsSacredSpear(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
+  const pulseDelays = [0, 10, 20]; // 0.5秒間隔で3回
+  for (let idx = 0; idx < pulseDelays.length; idx++) {
+    system.runTimeout(() => {
+      if (!player.isValid) return;
+
+      const center: Vector3 = { x: player.location.x, y: player.location.y + 0.8, z: player.location.z };
+      const dim = player.dimension;
+
+      safeSpawnParticle(dim, "elden:bloodboon_ring", center);
+      for (let k = 0; k < 6; k++) {
+        const angle = (Math.PI * 2 * k) / 6;
+        safeSpawnParticle(dim, "elden:blood_slash", {
+          x: center.x + Math.cos(angle) * 4.5,
+          y: center.y + 0.3,
+          z: center.z + Math.sin(angle) * 4.5,
+        });
+      }
+      try {
+        player.playSound("random.explode", { pitch: 0.95 + idx * 0.1, volume: 0.85 });
+        player.playSound("mob.ghast.fireball", { pitch: 0.75, volume: 0.8 });
+      } catch {
+        // 無視
+      }
+
+      const targets = dim.getEntities({
+        location: center,
+        maxDistance: 9.0,
+      });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus)) {
+          const dx = target.location.x - center.x;
+          const dz = target.location.z - center.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          safeKnockback(target, (dx / dist) * 0.55, (dz / dist) * 0.55, 0.2);
+        }
+      }
+    }, pulseDelays[idx]);
+  }
+}
+
+function castBoltOfGransax(player: Player, skillDamage: number): void {
+  const head = player.getHeadLocation();
+  const start: Vector3 = { x: head.x, y: head.y - 0.15, z: head.z };
+  const dir = normalize3(player.getViewDirection());
+  const range = 28;
+  const end: Vector3 = {
+    x: start.x + dir.x * range,
+    y: start.y + dir.y * range,
+    z: start.z + dir.z * range,
+  };
+  const horiz = normalizeXZ(dir);
+
+  spawnParticleLine(player.dimension, "elden:red_lightning", start, dir, range, 1.4);
+
+  const candidates = player.dimension.getEntities({
+    location: start,
+    maxDistance: range + 2.0,
+  });
+
+  let impactPoint: Vector3 = end;
+  let maxAlongDist = 0;
+
+  for (const target of candidates) {
+    if (!isValidCombatTarget(target, player)) continue;
+    const center = getEntityCenter(target);
+    const dist = distancePointToSegment(center, start, end);
+    if (dist <= 1.9) {
+      if (applySkillHit(player, target, skillDamage, EntityDamageCause.lightning)) {
+        safeKnockback(target, horiz.x * 1.1, horiz.z * 1.1, 0.35);
+      }
+      const along = (center.x - start.x) * dir.x + (center.y - start.y) * dir.y + (center.z - start.z) * dir.z;
+      if (along > maxAlongDist) {
+        maxAlongDist = along;
+        impactPoint = center;
+      }
+    }
+  }
+
+  // 着弾点の落雷爆発（地形破壊なし）
+  safeSpawnParticle(player.dimension, "elden:red_lightning", impactPoint);
+  safeSpawnParticle(player.dimension, "elden:shockwave_dust", {
+    x: impactPoint.x,
+    y: impactPoint.y - 0.4,
+    z: impactPoint.z,
+  });
+  try {
+    player.dimension.playSound("ambient.weather.thunder", impactPoint, { pitch: 1.15, volume: 1.0 });
+    player.playSound("item.trident.thunder", { pitch: 1.1, volume: 0.9 });
+  } catch {
+    // 無視
+  }
+
+  const splashTargets = player.dimension.getEntities({
+    location: impactPoint,
+    maxDistance: 4.5,
+  });
+  const splashDamage = Math.max(4, Math.round(skillDamage * 0.45));
+  for (const target of splashTargets) {
+    if (!isValidCombatTarget(target, player)) continue;
+    applySkillHit(player, target, splashDamage, EntityDamageCause.lightning);
+  }
+}
+
+function castSwordOfNightAndFlame(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number
+): boolean {
+  if (player.isSneaking) {
+    // 炎の薙ぎ払い: 前方120度 10m 扇状炎薙ぎ払い
+    const altRemaining = getWeaponCooldownRemainingSec(player, ALT_NIGHT_FLAME_COOLDOWN_KEY);
+    if (altRemaining > 0) {
+      player.sendMessage(`§6[${weapon.altSkillNameJa ?? "炎の薙ぎ払い"}] §7クールダウン中（残り ${altRemaining.toFixed(1)}秒）`);
+      return false;
+    }
+
+    setCooldown(player, ALT_NIGHT_FLAME_COOLDOWN_KEY, weapon.altSkillCooldownSec ?? 6.0);
+
+    const origin: Vector3 = { x: player.location.x, y: player.location.y + 0.9, z: player.location.z };
+    const forward = normalizeXZ(player.getViewDirection());
+    const baseAngle = Math.atan2(forward.z, forward.x);
+    const range = 10;
+
+    // 120度扇状 (-60° 〜 +60°) パーティクル掃引
+    for (let deg = -60; deg <= 60; deg += 20) {
+      const rad = baseAngle + (deg * Math.PI) / 180;
+      const rayDir: Vector3 = { x: Math.cos(rad), y: 0, z: Math.sin(rad) };
+      spawnParticleLine(player.dimension, "elden:blasphemous_flame", origin, rayDir, range, 2.0);
+    }
+
+    try {
+      player.playSound("mob.ghast.fireball", { pitch: 0.95, volume: 1.0 });
+      player.playSound("mob.blaze.shoot", { pitch: 1.1, volume: 0.85 });
+    } catch {
+      // 無視
+    }
+
+    const candidates = player.dimension.getEntities({
+      location: origin,
+      maxDistance: range + 1.0,
+    });
+    const cosHalfArc = Math.cos((60 * Math.PI) / 180); // 0.5
+
+    for (const target of candidates) {
+      if (!isValidCombatTarget(target, player)) continue;
+      const dx = target.location.x - origin.x;
+      const dz = target.location.z - origin.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > range || dist < 0.01) continue;
+      const dot = (dx / dist) * forward.x + (dz / dist) * forward.z;
+      if (dot >= cosHalfArc) {
+        if (applySkillHit(player, target, skillDamage, EntityDamageCause.fire)) {
+          safeKnockback(target, (dx / dist) * 0.95, (dz / dist) * 0.95, 0.3);
+          try {
+            target.setOnFire(4, true);
+          } catch {
+            // 無視
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  // 通常使用: 夜の彗星 (前方16m comet_beam 貫通ビーム)
+  const head = player.getHeadLocation();
+  const start: Vector3 = { x: head.x, y: head.y - 0.15, z: head.z };
+  const dir = normalize3(player.getViewDirection());
+  const range = 16;
+  const end: Vector3 = {
+    x: start.x + dir.x * range,
+    y: start.y + dir.y * range,
+    z: start.z + dir.z * range,
+  };
+  const horiz = normalizeXZ(dir);
+
+  spawnParticleLine(player.dimension, "elden:comet_beam", start, dir, range, 1.25);
+  try {
+    player.playSound("mob.warden.sonic_boom", { pitch: 1.5, volume: 0.85 });
+    player.playSound("random.orb", { pitch: 1.4, volume: 0.7 });
+  } catch {
+    // 無視
+  }
+
+  const candidates = player.dimension.getEntities({
+    location: start,
+    maxDistance: range + 1.5,
+  });
+
+  for (const target of candidates) {
+    if (!isValidCombatTarget(target, player)) continue;
+    const dist = distancePointToSegment(getEntityCenter(target), start, end);
+    if (dist <= 2.0) {
+      if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic)) {
+        safeKnockback(target, horiz.x * 0.75, horiz.z * 0.75, 0.2);
+      }
+    }
+  }
+  return true;
+}
+
+function castEleonorasPoleblade(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
+  const spinDelays = [0, 5, 10, 15];
+  for (let idx = 0; idx < spinDelays.length; idx++) {
+    system.runTimeout(() => {
+      if (!player.isValid) return;
+
+      const horiz = normalizeXZ(player.getViewDirection());
+      safeKnockback(player, horiz.x * 1.15, horiz.z * 1.15, 0.12);
+
+      const center: Vector3 = {
+        x: player.location.x + horiz.x * 1.4,
+        y: player.location.y + 1.0,
+        z: player.location.z + horiz.z * 1.4,
+      };
+      safeSpawnParticle(player.dimension, "elden:slash_arc_crimson", center);
+      safeSpawnParticle(player.dimension, "elden:blood_slash", center);
+      try {
+        player.playSound("item.trident.riptide_2", { pitch: 1.3 + idx * 0.1, volume: 0.85 });
+      } catch {
+        // 無視
+      }
+
+      const targets = player.dimension.getEntities({
+        location: player.location,
+        maxDistance: 4.2,
+      });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, player)) continue;
+        if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus)) {
+          safeKnockback(target, horiz.x * 0.35, horiz.z * 0.35, 0.12);
+        }
+      }
+    }, spinDelays[idx]);
+  }
+}
+
+function castBloodhoundsFang(
+  player: Player,
+  weapon: WeaponDefinition,
+  skillDamage: number,
+  armorBonus: EquippedArmorBonus
+): void {
+  const horiz = normalizeXZ(player.getViewDirection());
+  const slashCenter: Vector3 = {
+    x: player.location.x + horiz.x * 2.4,
+    y: player.location.y + 1.1,
+    z: player.location.z + horiz.z * 2.4,
+  };
+
+  // 前方強斬り上げ
+  safeSpawnParticle(player.dimension, "elden:slash_arc_crimson", slashCenter);
+  safeSpawnParticle(player.dimension, "elden:blood_slash", slashCenter);
+  try {
+    player.playSound("item.trident.riptide_1", { pitch: 1.15, volume: 0.95 });
+  } catch {
+    // 無視
+  }
+
+  const targets = player.dimension.getEntities({
+    location: slashCenter,
+    maxDistance: 3.6,
+  });
+  for (const target of targets) {
+    if (!isValidCombatTarget(target, player)) continue;
+    if (applySkillHit(player, target, skillDamage, EntityDamageCause.magic, weapon.skillStatus, armorBonus)) {
+      safeKnockback(target, horiz.x * 0.55, horiz.z * 0.55, 0.55);
+    }
+  }
+
+  // 直後に後方へ無敵高速ステップ
+  system.runTimeout(() => {
+    if (!player.isValid) return;
+    try {
+      player.addEffect("resistance", 10, { amplifier: 4, showParticles: false });
+    } catch {
+      // 無視
+    }
+    safeSpawnParticle(player.dimension, "elden:dodge_trail", {
+      x: player.location.x,
+      y: player.location.y + 0.7,
+      z: player.location.z,
+    });
+    safeKnockback(player, -horiz.x * 1.75, -horiz.z * 1.75, 0.22);
+    try {
+      player.playSound("mob.phantom.flap", { pitch: 1.6, volume: 0.8 });
+    } catch {
+      // 無視
+    }
+  }, 4);
+}
+
 export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
   if (!player || !player.isValid || !itemStack) return;
 
   const weapon = WEAPONS[itemStack.typeId];
   if (!weapon) return;
 
-  // 輝石の杖のみスニーク時別CD管理
+  const stats = getPlayerStats(player);
+  const armorBonus = getEquippedArmorBonus(player);
+  const skillDamage = calculateSkillDamage(stats, weapon, armorBonus);
+
+  // スニーク時に別CD管理する武器
   if (weapon.id === "elden:glintstone_staff" && player.isSneaking) {
-    const stats = getPlayerStats(player);
-    const skillDamage = calculateSkillDamage(stats, weapon);
     castGlintstoneStaff(player, weapon, skillDamage);
+    return;
+  }
+  if (weapon.id === "elden:sword_of_night_and_flame" && player.isSneaking) {
+    castSwordOfNightAndFlame(player, weapon, skillDamage);
     return;
   }
 
@@ -572,35 +1201,56 @@ export function handleWeaponUse(player: Player, itemStack: ItemStack): void {
     return;
   }
 
-  const stats = getPlayerStats(player);
-  const skillDamage = calculateSkillDamage(stats, weapon);
-
   setCooldown(player, weapon.id, weapon.skillCooldownSec);
 
   switch (weapon.id) {
     case "elden:moonveil":
-      castMoonveil(player, weapon, skillDamage);
+      castMoonveil(player, weapon, skillDamage, armorBonus);
       break;
     case "elden:rivers_of_blood":
-      castRiversOfBlood(player, weapon, skillDamage);
+      castRiversOfBlood(player, weapon, skillDamage, armorBonus);
       break;
     case "elden:dark_moon_greatsword":
-      castDarkMoonGreatsword(player, weapon, skillDamage);
+      castDarkMoonGreatsword(player, weapon, skillDamage, armorBonus);
       break;
     case "elden:starscourge_greatsword":
       castStarscourgeGreatsword(player, skillDamage);
       break;
     case "elden:hand_of_malenia":
-      castHandOfMalenia(player, weapon, skillDamage);
+      castHandOfMalenia(player, weapon, skillDamage, armorBonus);
       break;
     case "elden:glintstone_staff":
       castGlintstoneStaff(player, weapon, skillDamage);
       break;
     case "elden:antspur_rapier":
-      castAntspurRapier(player, weapon, skillDamage);
+      castAntspurRapier(player, weapon, skillDamage, armorBonus);
       break;
     case "elden:executioners_greataxe":
       castExecutionersGreataxe(player, skillDamage);
+      break;
+    case "elden:blasphemous_blade":
+      castBlasphemousBlade(player, skillDamage);
+      break;
+    case "elden:sacred_relic_sword":
+      castSacredRelicSword(player, skillDamage);
+      break;
+    case "elden:malikeths_black_blade":
+      castMalikethsBlackBlade(player, weapon, skillDamage, armorBonus);
+      break;
+    case "elden:mohgwyns_sacred_spear":
+      castMohgwynsSacredSpear(player, weapon, skillDamage, armorBonus);
+      break;
+    case "elden:bolt_of_gransax":
+      castBoltOfGransax(player, skillDamage);
+      break;
+    case "elden:sword_of_night_and_flame":
+      castSwordOfNightAndFlame(player, weapon, skillDamage);
+      break;
+    case "elden:eleonoras_poleblade":
+      castEleonorasPoleblade(player, weapon, skillDamage, armorBonus);
+      break;
+    case "elden:bloodhounds_fang":
+      castBloodhoundsFang(player, weapon, skillDamage, armorBonus);
       break;
   }
 }
@@ -621,7 +1271,8 @@ function tickCometAzurBeams(now: number): void {
 
     const weapon = WEAPONS["elden:glintstone_staff"];
     const stats = getPlayerStats(player);
-    const pulseDamage = Math.max(3, Math.round(calculateSkillDamage(stats, weapon) * 0.45));
+    const armorBonus = getEquippedArmorBonus(player);
+    const pulseDamage = Math.max(3, Math.round(calculateSkillDamage(stats, weapon, armorBonus) * 0.45));
 
     const head = player.getHeadLocation();
     const start: Vector3 = { x: head.x, y: head.y - 0.15, z: head.z };
@@ -633,7 +1284,7 @@ function tickCometAzurBeams(now: number): void {
       z: start.z + dir.z * range,
     };
 
-    spawnParticleLine(player.dimension, "elden:glintstone_beam", start, dir, range, 1.5);
+    spawnParticleLine(player.dimension, "elden:comet_beam", start, dir, range, 1.5);
     if (now % 8 === 0) {
       try {
         player.playSound("beacon.ambient", { pitch: 1.6, volume: 0.7 });
@@ -779,7 +1430,7 @@ function tickRotFogZones(now: number): void {
     try {
       dim.spawnParticle("elden:rot_spore", zone.center);
       if (now % 8 === 0) {
-        dim.spawnParticle("elden:rot_spore", {
+        dim.spawnParticle("elden:rot_blossom", {
           x: zone.center.x + (Math.random() - 0.5) * 2.4,
           y: zone.center.y + 0.3,
           z: zone.center.z + (Math.random() - 0.5) * 2.4,
@@ -802,10 +1453,14 @@ function tickRotFogZones(now: number): void {
       });
       for (const target of targets) {
         if (!isValidCombatTarget(target, owner)) continue;
-        applySkillHit(owner, target, 2, EntityDamageCause.magic, {
-          type: "scarlet_rot",
-          amount: 16,
-        });
+        applySkillHit(
+          owner,
+          target,
+          2,
+          EntityDamageCause.magic,
+          { type: "scarlet_rot", amount: 16 },
+          zone.armorBonus
+        );
       }
     } catch {
       // 無視
@@ -829,17 +1484,17 @@ function tickGreataxeLeaps(now: number): void {
     activeGreataxeLeaps.splice(i, 1);
 
     const center: Vector3 = { ...player.location };
+    safeSpawnParticle(player.dimension, "elden:shockwave_dust", {
+      x: center.x,
+      y: center.y + 0.35,
+      z: center.z,
+    });
+    safeSpawnParticle(player.dimension, "elden:gravity_wave", {
+      x: center.x,
+      y: center.y + 0.45,
+      z: center.z,
+    });
     try {
-      player.dimension.spawnParticle("elden:gravity_wave", {
-        x: center.x,
-        y: center.y + 0.4,
-        z: center.z,
-      });
-      player.dimension.spawnParticle("elden:dodge_trail", {
-        x: center.x,
-        y: center.y + 0.6,
-        z: center.z,
-      });
       player.playSound("random.explode", { pitch: 0.75, volume: 0.95 });
     } catch {
       // 無視
@@ -860,10 +1515,147 @@ function tickGreataxeLeaps(now: number): void {
   }
 }
 
+function tickGoldenWaves(): void {
+  for (let i = activeGoldenWaves.length - 1; i >= 0; i--) {
+    const wave = activeGoldenWaves[i];
+    if (wave.step >= wave.maxSteps) {
+      activeGoldenWaves.splice(i, 1);
+      continue;
+    }
+
+    const owner = world.getAllPlayers().find((p) => p.id === wave.ownerId);
+    if (!owner || !owner.isValid) {
+      activeGoldenWaves.splice(i, 1);
+      continue;
+    }
+
+    let dim: Dimension;
+    try {
+      dim = world.getDimension(wave.dimensionId);
+    } catch {
+      activeGoldenWaves.splice(i, 1);
+      continue;
+    }
+
+    wave.step += 1;
+    const dist = wave.step * 4.0;
+    // 横幅最大12m（半径6m）の扇状前進ライン
+    const halfWidth = Math.min(6.0, 2.5 + wave.step * 0.75);
+    const centerPos: Vector3 = {
+      x: wave.origin.x + wave.horizDir.x * dist,
+      y: wave.origin.y,
+      z: wave.origin.z + wave.horizDir.z * dist,
+    };
+    const rightX = -wave.horizDir.z;
+    const rightZ = wave.horizDir.x;
+
+    const lineStart: Vector3 = {
+      x: centerPos.x - rightX * halfWidth,
+      y: centerPos.y,
+      z: centerPos.z - rightZ * halfWidth,
+    };
+    const lineEnd: Vector3 = {
+      x: centerPos.x + rightX * halfWidth,
+      y: centerPos.y,
+      z: centerPos.z + rightZ * halfWidth,
+    };
+
+    for (let k = -2; k <= 2; k++) {
+      const offset = (k / 2) * halfWidth;
+      safeSpawnParticle(dim, "elden:golden_wave", {
+        x: centerPos.x + rightX * offset,
+        y: centerPos.y,
+        z: centerPos.z + rightZ * offset,
+      });
+    }
+
+    try {
+      const candidates = dim.getEntities({
+        location: centerPos,
+        maxDistance: halfWidth + 3.0,
+      });
+      for (const target of candidates) {
+        if (wave.hitIds.has(target.id) || !isValidCombatTarget(target, owner)) continue;
+        const targetCenter = getEntityCenter(target);
+        const segDist = distancePointToSegment(
+          { x: targetCenter.x, y: centerPos.y, z: targetCenter.z },
+          lineStart,
+          lineEnd
+        );
+        if (segDist <= 2.4 && Math.abs(target.location.y - centerPos.y) <= 3.0) {
+          wave.hitIds.add(target.id);
+          if (applySkillHit(owner, target, wave.damage, EntityDamageCause.magic)) {
+            safeKnockback(target, wave.horizDir.x * 0.85, wave.horizDir.z * 0.85, 0.35);
+          }
+        }
+      }
+    } catch {
+      activeGoldenWaves.splice(i, 1);
+    }
+  }
+}
+
+function tickDestinedDeathSpheres(now: number): void {
+  for (let i = activeDestinedSpheres.length - 1; i >= 0; i--) {
+    const sphere = activeDestinedSpheres[i];
+    if (now > sphere.endTick) {
+      activeDestinedSpheres.splice(i, 1);
+      continue;
+    }
+
+    let dim: Dimension;
+    try {
+      dim = world.getDimension(sphere.dimensionId);
+    } catch {
+      activeDestinedSpheres.splice(i, 1);
+      continue;
+    }
+
+    const owner = world.getAllPlayers().find((p) => p.id === sphere.ownerId);
+    if (!owner || !owner.isValid) {
+      activeDestinedSpheres.splice(i, 1);
+      continue;
+    }
+
+    safeSpawnParticle(dim, "elden:slash_arc_destined", {
+      x: sphere.center.x + (Math.random() - 0.5) * 1.8,
+      y: sphere.center.y + (Math.random() - 0.5) * 1.2,
+      z: sphere.center.z + (Math.random() - 0.5) * 1.8,
+    });
+    safeSpawnParticle(dim, "elden:destined_death", sphere.center);
+
+    if (now - sphere.lastHitTick < 8) continue;
+    sphere.lastHitTick = now;
+
+    try {
+      owner.playSound("item.trident.riptide_2", { pitch: 0.9, volume: 0.75 });
+      const targets = dim.getEntities({
+        location: sphere.center,
+        maxDistance: 4.2,
+      });
+      for (const target of targets) {
+        if (!isValidCombatTarget(target, owner)) continue;
+        applySkillHit(
+          owner,
+          target,
+          sphere.damage,
+          EntityDamageCause.magic,
+          sphere.status,
+          sphere.armorBonus
+        );
+      }
+    } catch {
+      // 無視
+    }
+  }
+}
+
 export function tickWeaponEffects(): void {
   const now = system.currentTick;
   tickCometAzurBeams(now);
   tickGlintstoneBolts();
   tickRotFogZones(now);
   tickGreataxeLeaps(now);
+  tickGoldenWaves();
+  tickDestinedDeathSpheres(now);
 }

@@ -3,7 +3,18 @@ import assert from "node:assert/strict";
 import zlib from "node:zlib";
 import { Canvas, hexToRgba, mixColor } from "../tools/lib/png.mjs";
 import { WEAPONS, WEAPON_LIST } from "../src/definitions/weapons.ts";
+import { ARMOR_SETS, ARMOR_ITEMS, ARMOR_SET_LIST, ARMOR_ITEM_LIST } from "../src/definitions/armors.ts";
 import { ELDEN_MOBS, BOSS_LIST, MINION_LIST, VANILLA_RUNE_TABLE } from "../src/definitions/mobs.ts";
+import {
+  GACHA_SINGLE_COST,
+  GACHA_TEN_COST,
+  GACHA_PITY_LIMIT,
+  STAR5_POOL,
+  STAR4_POOL,
+  STAR3_POOL,
+  rollGachaOnce,
+  rollGachaTen,
+} from "../src/definitions/gacha.ts";
 import {
   RUIN_CONFIGS,
   SMALL_RUIN_GRID_SIZE,
@@ -114,10 +125,10 @@ describe("tools/lib/png.mjs", () => {
   });
 });
 
-describe("src/definitions consistency", () => {
-  it("weapons.ts defines all 8 weapons with valid stats and skills", () => {
-    assert.equal(WEAPON_LIST.length, 8);
-    assert.equal(Object.keys(WEAPONS).length, 8);
+describe("src/definitions v2.0 consistency", () => {
+  it("weapons.ts defines all 16 weapons with valid stats and skills", () => {
+    assert.equal(WEAPON_LIST.length, 16);
+    assert.equal(Object.keys(WEAPONS).length, 16);
 
     const expectedIds = [
       "elden:moonveil",
@@ -128,6 +139,14 @@ describe("src/definitions consistency", () => {
       "elden:glintstone_staff",
       "elden:antspur_rapier",
       "elden:executioners_greataxe",
+      "elden:blasphemous_blade",
+      "elden:sacred_relic_sword",
+      "elden:malikeths_black_blade",
+      "elden:mohgwyns_sacred_spear",
+      "elden:bolt_of_gransax",
+      "elden:sword_of_night_and_flame",
+      "elden:eleonoras_poleblade",
+      "elden:bloodhounds_fang",
     ];
     for (const id of expectedIds) {
       assert.ok(WEAPONS[id], `Missing weapon ${id}`);
@@ -143,6 +162,7 @@ describe("src/definitions consistency", () => {
       assert.ok(w.skillDamageMultiplier > 0);
       assert.ok(w.nameJa.length > 0 && w.nameEn.length > 0);
       assert.ok(w.skillNameJa.length > 0);
+      assert.ok([1, 2, 3].includes(w.rarityTier), `Invalid rarityTier for ${w.id}`);
       if (w.hitStatus) {
         assert.ok(["bleed", "frostbite", "scarlet_rot"].includes(w.hitStatus.type));
         assert.ok(w.hitStatus.amount > 0);
@@ -156,12 +176,87 @@ describe("src/definitions consistency", () => {
     const staff = WEAPONS["elden:glintstone_staff"];
     assert.ok(staff.altSkillNameJa);
     assert.ok((staff.altSkillCooldownSec ?? 0) > 0);
+
+    const sonaf = WEAPONS["elden:sword_of_night_and_flame"];
+    assert.ok(sonaf.altSkillNameJa);
+    assert.ok((sonaf.altSkillCooldownSec ?? 0) > 0);
   });
 
-  it("mobs.ts defines 3 minions and 3 bosses with valid parameters", () => {
-    assert.equal(MINION_LIST.length, 3);
+  it("armors.ts defines 6 armor sets and 24 armor pieces with valid stats and set bonuses", () => {
+    assert.equal(ARMOR_SET_LIST.length, 6);
+    assert.equal(Object.keys(ARMOR_SETS).length, 6);
+    assert.equal(ARMOR_ITEM_LIST.length, 24);
+    assert.equal(Object.keys(ARMOR_ITEMS).length, 24);
+
+    const expectedSets = [
+      "raging_wolf",
+      "radahn",
+      "malenia",
+      "maliketh_armor",
+      "snow_witch",
+      "crucible",
+    ];
+    for (const setId of expectedSets) {
+      const set = ARMOR_SETS[setId];
+      assert.ok(set, `Missing armor set ${setId}`);
+      assert.equal(set.setId, setId);
+      assert.ok([4, 5].includes(set.rarity));
+      assert.ok(set.nameJa.length > 0 && set.nameEn.length > 0);
+      assert.ok(set.durabilityBase > 0);
+      assert.ok(set.setBonus.summaryJa.length > 0);
+      assert.ok(set.setBonus.skillDamageMult >= 1);
+
+      for (const slot of ["helmet", "chestplate", "leggings", "boots"]) {
+        assert.ok(set.protection[slot] > 0);
+        const itemId = `elden:${setId}_${slot}`;
+        const item = ARMOR_ITEMS[itemId];
+        assert.ok(item, `Missing armor item ${itemId}`);
+        assert.equal(item.setId, setId);
+        assert.equal(item.slotKind, slot);
+        assert.ok(item.protection > 0);
+        assert.ok(item.durability > 0);
+      }
+    }
+
+    const expectedSlots = new Set([
+      "slot.armor.head",
+      "slot.armor.chest",
+      "slot.armor.legs",
+      "slot.armor.feet",
+    ]);
+    const itemIds = new Set();
+    for (const item of ARMOR_ITEM_LIST) {
+      assert.equal(item.id, `elden:${item.shortId}`);
+      assert.ok(!itemIds.has(item.id), `Duplicate armor id ${item.id}`);
+      itemIds.add(item.id);
+      assert.ok(expectedSlots.has(item.minecraftSlot), `Invalid slot ${item.minecraftSlot}`);
+    }
+  });
+
+  it("mobs.ts defines 9 minions and 3 bosses with valid parameters", () => {
+    assert.equal(MINION_LIST.length, 9);
     assert.equal(BOSS_LIST.length, 3);
-    assert.equal(Object.keys(ELDEN_MOBS).length, 6);
+    assert.equal(Object.keys(ELDEN_MOBS).length, 12);
+
+    const expectedMinions = [
+      "elden:banished_knight",
+      "elden:omenkiller",
+      "elden:cleanrot_knight",
+      "elden:crucible_knight",
+      "elden:albinauric",
+      "elden:godrick_soldier",
+      "elden:glintstone_sorcerer",
+      "elden:black_knife_assassin",
+      "elden:living_jar",
+    ];
+    for (const id of expectedMinions) {
+      assert.ok(ELDEN_MOBS[id] && !ELDEN_MOBS[id].isBoss, `Missing minion ${id}`);
+    }
+
+    const expectedBosses = ["elden:margit", "elden:maliketh", "elden:elden_beast"];
+    for (const id of expectedBosses) {
+      assert.ok(ELDEN_MOBS[id] && ELDEN_MOBS[id].isBoss, `Missing boss ${id}`);
+    }
 
     for (const m of Object.values(ELDEN_MOBS)) {
       assert.equal(m.id, `elden:${m.shortId}`);
@@ -171,6 +266,15 @@ describe("src/definitions consistency", () => {
       assert.ok(m.statusResistance.bleed > 0);
       assert.ok(m.statusResistance.frostbite > 0);
       assert.ok(m.statusResistance.scarlet_rot > 0);
+      if (m.rareDrop) {
+        assert.ok(m.rareDrop.chance > 0 && m.rareDrop.chance <= 1);
+        assert.ok(
+          m.rareDrop.itemId === "elden:golden_seed" ||
+            m.rareDrop.itemId in WEAPONS ||
+            m.rareDrop.itemId in ARMOR_ITEMS,
+          `Unexpected rareDrop item: ${m.rareDrop.itemId}`
+        );
+      }
     }
 
     for (const boss of BOSS_LIST) {
@@ -192,7 +296,7 @@ describe("src/definitions consistency", () => {
     }
   });
 
-  it("structures.ts defines 4 ruins and valid loot pool aligned with mobs & weapons", () => {
+  it("structures.ts defines 4 ruins and valid loot pool aligned with mobs, weapons & armors", () => {
     const kinds = Object.keys(RUIN_CONFIGS);
     assert.deepEqual(kinds.sort(), ["erdtree_sanctuary", "farum_azula", "small_ruin", "stormveil_gate"]);
     assert.equal(SMALL_RUIN_GRID_SIZE, 280);
@@ -213,12 +317,90 @@ describe("src/definitions consistency", () => {
       if (entry.itemId.startsWith("elden:")) {
         assert.ok(
           entry.itemId in WEAPONS ||
+            entry.itemId in ARMOR_ITEMS ||
             entry.itemId === "elden:golden_seed" ||
             entry.itemId === "elden:site_of_grace_item",
           `Unknown elden loot item: ${entry.itemId}`
         );
       }
     }
+  });
+});
+
+describe("src/definitions/gacha.ts", () => {
+  it("exposes valid costs, pity limit, and non-empty rarity pools", () => {
+    assert.equal(GACHA_SINGLE_COST, 1000);
+    assert.equal(GACHA_TEN_COST, 9000);
+    assert.equal(GACHA_PITY_LIMIT, 30);
+
+    assert.ok(STAR5_POOL.length > 0);
+    assert.ok(STAR4_POOL.length > 0);
+    assert.ok(STAR3_POOL.length > 0);
+
+    for (const entry of [...STAR5_POOL, ...STAR4_POOL, ...STAR3_POOL]) {
+      assert.ok([3, 4, 5].includes(entry.rarity));
+      assert.ok(entry.count >= 1);
+      assert.ok(entry.labelJa.length > 0);
+      if (entry.kind === "item") {
+        assert.ok(entry.itemId);
+        if (entry.itemId.startsWith("elden:")) {
+          assert.ok(
+            entry.itemId in WEAPONS ||
+              entry.itemId in ARMOR_ITEMS ||
+              entry.itemId === "elden:golden_seed" ||
+              entry.itemId === "elden:site_of_grace_item",
+            `Unknown elden gacha item: ${entry.itemId}`
+          );
+        }
+      } else {
+        assert.equal(entry.kind, "runes");
+        assert.ok((entry.runesAmount ?? 0) > 0);
+      }
+    }
+  });
+
+  it("rollGachaOnce handles ★3/★4/★5 probabilities and pity progression", () => {
+    const r5 = rollGachaOnce(5, () => 0.01);
+    assert.equal(r5.reward.rarity, 5);
+    assert.equal(r5.nextPity, 0);
+
+    const r4 = rollGachaOnce(5, () => 0.15);
+    assert.equal(r4.reward.rarity, 4);
+    assert.equal(r4.nextPity, 6);
+
+    const r3 = rollGachaOnce(5, () => 0.8);
+    assert.equal(r3.reward.rarity, 3);
+    assert.equal(r3.nextPity, 6);
+
+    const forced4 = rollGachaOnce(5, () => 0.99, true);
+    assert.ok(forced4.reward.rarity >= 4);
+    assert.equal(forced4.nextPity, 6);
+  });
+
+  it("rollGachaTen guarantees at least one ★4+ slot even on worst-case RNG", () => {
+    const res = rollGachaTen(0, () => 0.999);
+    assert.equal(res.rewards.length, 10);
+    assert.ok(
+      res.rewards.some((r) => r.rarity >= 4),
+      "10-pull must guarantee at least one ★4 or higher reward"
+    );
+    assert.equal(res.rewards.filter((r) => r.rarity >= 4).length, 1);
+    assert.equal(res.rewards[9].rarity, 4);
+    assert.equal(res.nextPity, 10);
+  });
+
+  it("30-pull pity (pityCount = 29) always drops ★5 and resets nextPity to 0", () => {
+    for (const rngVal of [0.0, 0.5, 0.999]) {
+      const res = rollGachaOnce(29, () => rngVal);
+      assert.equal(res.reward.rarity, 5, `Expected ★5 at pityCount=29 with rng=${rngVal}`);
+      assert.equal(res.nextPity, 0, "nextPity must reset to 0 on pity hit");
+    }
+
+    // 10連の途中で天井(29->30)に到達した場合も確実に★5が出て天井カウントがリセットされる
+    const tenRes = rollGachaTen(25, () => 0.999);
+    assert.equal(tenRes.rewards.length, 10);
+    assert.equal(tenRes.rewards[4].rarity, 5);
+    assert.equal(tenRes.nextPity, 5);
   });
 });
 
